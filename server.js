@@ -3114,7 +3114,7 @@ app.post("/api/tips/send", async (req, res) => {
   // Free tippek → publikus csatorna
   if (freesToSend.length) {
     freesToSend.forEach(t => {
-      const noteStr = t.note ? `\n\n<i>${t.note}</i>` : "";
+      const noteStr = t.note ? `\n\n<i>${tgE(t.note)}</i>` : "";      // a Telegram a linkeket magától kattinthatóvá teszi
       const league = t.sportLabel && t.sportLabel.trim() !== "⚽" ? `${tgE(t.sportLabel)}\n` : "";
       const msg = `🆓 <b>INGYENES TIPP</b>\n\n`+
         league +

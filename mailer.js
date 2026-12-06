@@ -156,6 +156,22 @@ async function sendPlanCancelled(to) {
 }
 
 // ── Új tippek értesítő ────────────────────────────────────────
+// Indoklás e-mailben: HTML-escape, kattintható link, sortörés
+function noteHtml(text) {
+  const e = s => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  const src = String(text || "").replace(/<br\s*\/?>/gi, "\n").trim();   // a régi, kézzel írt <br> is sortörés
+  let out = "", last = 0;
+  for (const m of src.matchAll(/\b(?:https?:\/\/|www\.)[^\s<>"']+/gi)) {
+    let url = m[0];
+    const trail = (url.match(/[.,;:!?)\]]+$/) || [""])[0];
+    if (trail) url = url.slice(0, -trail.length);
+    const href = /^https?:/i.test(url) ? url : "https://" + url;
+    out += e(src.slice(last, m.index)) + `<a href="${e(href)}" style="color:#4fc3f7">${e(url)}</a>`;
+    last = m.index + url.length;
+  }
+  return (out + e(src.slice(last))).replace(/\r?\n/g, "<br>");
+}
+
 async function sendNewTips(to, tips, combos, frees = [], opts = {}) {
   if (!tips.length && !combos.length && !frees.length) return;
 
@@ -172,7 +188,7 @@ async function sendNewTips(to, tips, combos, frees = [], opts = {}) {
         ${t.commence ? `<span style="color:#546e7a;font-size:11px;margin-left:8px">🕐 ${t.commence}</span>` : ''}
       </td>
     </tr>
-    ${note ? `<tr><td colspan="4" style="padding:2px 6px 8px;border-bottom:1px solid #2d1f4e;color:#c084fc;font-size:12px;line-height:1.5;background:rgba(139,92,246,.05)">${note}</td></tr>` : '<tr><td colspan="4" style="border-bottom:1px solid #2d1f4e;background:rgba(139,92,246,.05)"></td></tr>'}`;
+    ${note ? `<tr><td colspan="4" style="padding:2px 6px 8px;border-bottom:1px solid #2d1f4e;color:#c084fc;font-size:12px;line-height:1.5;background:rgba(139,92,246,.05)">${noteHtml(note)}</td></tr>` : '<tr><td colspan="4" style="border-bottom:1px solid #2d1f4e;background:rgba(139,92,246,.05)"></td></tr>'}`;
   }).join("");
 
   const tipRows = tips.map(t => {
@@ -186,7 +202,7 @@ async function sendNewTips(to, tips, combos, frees = [], opts = {}) {
         ${t.commence ? `<span style="color:#546e7a;font-size:11px;margin-left:8px">🕐 ${t.commence}</span>` : ''}
       </td>
     </tr>
-    ${note ? `<tr><td colspan="4" style="padding:2px 6px 8px;border-bottom:1px solid #1e3a2f;color:#A0A0C0;font-size:12px;line-height:1.5">${note}</td></tr>` : '<tr><td colspan="4" style="border-bottom:1px solid #1e3a2f"></td></tr>'}`;
+    ${note ? `<tr><td colspan="4" style="padding:2px 6px 8px;border-bottom:1px solid #1e3a2f;color:#A0A0C0;font-size:12px;line-height:1.5">${noteHtml(note)}</td></tr>` : '<tr><td colspan="4" style="border-bottom:1px solid #1e3a2f"></td></tr>'}`;
   }).join("");
 
   const comboRows = combos.map(c =>
