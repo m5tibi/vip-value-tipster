@@ -12,6 +12,7 @@ const mailer  = require("./mailer");
 const trial   = require("./lib/trial");
 const mailQuota = require("./lib/mailQuota");
 const { parseLenient } = require("./lib/jsonRepair");
+const clvManual = require("./lib/clvManual");
 const { BASE_URL, TG_PUBLIC_LINK } = require("./lib/config");
 
 const app = express();
@@ -725,7 +726,7 @@ function tipValuation(t) {
   };
 }
 // Csak az adminnak szóló mezők – a publikus válaszokból kiszűrjük
-const INTERNAL_TIP_FIELDS = ["risk", "valuation", "marketProb", "oddsManual", "aiProb", "warnings", "openOdds", "closing", "clv", "closingEv"];
+const INTERNAL_TIP_FIELDS = ["risk", "valuation", "marketProb", "oddsManual", "aiProb", "warnings", "openOdds", "closing", "clv", "closingEv", "eventLookupAt"];
 
 // Az indoklás gyanús elemei – figyelmeztetés az adminnak (a tippet nem dobjuk el, mert pl. egymás
 // elleni eredménynél a régi dátum megengedett):
@@ -1498,6 +1499,7 @@ const CLUB_ALIASES = {
   "man city": "manchester city", "inter milan": "inter", "internazionale": "inter",
   "nottm forest": "nottingham forest", "wolves": "wolverhampton wanderers", "spurs": "tottenham hotspur",
   "gladbach": "borussia monchengladbach", "m gladbach": "borussia monchengladbach",
+  "ftc": "ferencvaros", "fradi": "ferencvaros",
 };
 // Ékezetként nem bontható betűk (Tromsø, Ærø, Łódź, Kasımpaşa) átírása
 const _SPECIAL_LETTERS = { "ø": "o", "Ø": "o", "æ": "ae", "Æ": "ae", "ß": "ss", "ł": "l", "Ł": "l", "đ": "d", "Đ": "d", "ı": "i" };
@@ -2611,23 +2613,126 @@ function refreshTipLists() {
 //   tipp irányába mozdult, vagyis jobb árat fogtunk, mint a zárás. Hosszú távon ez a legjobb
 //   előrejelzője a profitnak (kevés mintán is), mert nem függ a szerencsétől.
 // - closingEv: a (becsült vagy beírt) TippmixPro-odds × záró esély − 1 (%).
+// Kézi tippeknél (nincs nyitó piaci adat) a záró esélyt lehetőleg a Pinnacle-ből vesszük, és a
+// CLV = záró esély × a beírt odds − 1: megverte-e a rögzített odds a piac végső árát.
+// A DNB záró esélye az 1X2-ből jön (győzelem / (győzelem + vereség)).
 const CLV_MIN_BEFORE = 2, CLV_MAX_BEFORE = 14;   // perc a kezdés előtt (5 perces ütemezéssel minden tipp sorra kerül)
 function oddsApiMarketFor(market, pick) {
+  if (clvManual.isBuilderTip(market, pick)) return null;
   const sp = specialPick(market, pick);
   if (sp) return sp.kind === "team" ? "team_totals" : sp.kind === "h1" ? "totals_h1" : null;
   if (isStatMarket(market, pick)) return null;
   const c = canonPick(market, pick);
-  return c.kind === "btts" || c.kind === "dc" || c.kind === "dnb" || c.kind === "stat" ? null : c.kind === "over" || c.kind === "under" ? "totals" : c.kind === "hcp" ? "spreads" : "h2h";
+  return c.kind === "btts" || c.kind === "dc" || c.kind === "stat" ? null : c.kind === "over" || c.kind === "under" ? "totals" : c.kind === "hcp" ? "spreads" : "h2h";
 }
 function clvFields(s, closing) {
   if (!closing || closing.odds == null) return { clv: null, closingEv: null };
   const pct = x => Math.round(x * 1000) / 10;
-  const clv = s.marketProb && closing.fairProb ? pct(closing.fairProb / s.marketProb - 1)
-            : s.openOdds ? pct(s.openOdds / closing.odds - 1) : null;
   const odds = parseFloat(s.odds);
-  const taken = s.oddsManual ? odds : odds * TMP_FACTOR;
+  const manual = clvManual.isManualClv(s);
+  const clv = s.marketProb && closing.fairProb ? pct(closing.fairProb / s.marketProb - 1)
+            : s.openOdds ? pct(s.openOdds / closing.odds - 1)
+            : manual ? clvManual.manualClvPct(closing.fairProb, odds) : null;
+  const taken = s.oddsManual || manual ? odds : odds * TMP_FACTOR;
   const closingEv = closing.fairProb && taken > 1 ? pct(closing.fairProb * taken - 1) : null;
   return { clv, closingEv };
+}
+// DNB-tipp záró adata az 1X2 fair esélyekből
+function dnbClosing(entry, pick) {
+  const dd = dcDnbPick("DNB", pick);
+  const [home, away] = String(entry.match || "").split(/\s+vs\.?\s+/i);
+  const t = dd && normTeam(dd.team);
+  const side = t && nameSim(t, normTeam(home)) ? "home" : t && nameSim(t, normTeam(away)) ? "away" : null;
+  if (!side) return { error: `"${pick}" nem játszik ezen a meccsen` };
+  const one = (entry.odds || []).filter(x => x.market === "1X2" && !/^draw$/i.test(x.name));
+  const own = one.find(x => nameSim(normTeam(x.name), normTeam(side === "home" ? home : away)));
+  const other = one.find(x => x !== own);
+  const fairProb = dnbFair(own, other);
+  return fairProb ? { odds: Math.round(100 / fairProb) / 100, fairProb } : { error: "nincs 1X2 záró odds a DNB-hez" };
+}
+const dnbFair = (a, b) => a && b ? clvManual.dnbFair(a.fairProb, b.fairProb) : null;
+// A tipp záró adata egy event-odds válaszból. Kézi tippnél a Pinnacle az elsődleges forrás.
+function closingFromEvent(ev, s) {
+  const match = `${huTeam(ev.home_team)} vs ${huTeam(ev.away_team)}`;
+  const isDnb = canonPick(s.market, s.pick).kind === "dnb";
+  const pin = (ev.bookmakers || []).filter(b => b.key === "pinnacle");
+  const sources = clvManual.isManualClv(s) && pin.length ? [["pinnacle", pin], ["piac", ev.bookmakers]] : [["piac", ev.bookmakers]];
+  let err = "nincs záró odds";
+  for (const [source, bms] of sources) {
+    const entry = { match, odds: buildOddsEntries(bms) };
+    const r = isDnb ? dnbClosing(entry, s.pick) : checkPickAgainstOdds(entry, s.market, s.pick);
+    if (!r.error && r.odds) return { odds: r.odds, fairProb: r.fairProb ?? null, source };
+    err = r.error || err;
+  }
+  return { error: err };
+}
+
+// ── Kézi tippek párosítása az Odds API-meccsel ────────────
+// A kézzel felvitt tippeknek nincs eventId-ja, ezért a záróodds-mérés kihagyta őket. A /events
+// végpont nem fogyaszt kreditet, így ligánként (óránként legfeljebb egyszer) lekérjük a meccseket,
+// és név + kezdés alapján párosítunk. Tippenként legfeljebb félóránként próbálkozunk.
+const EVENTS_TTL_MS = 60 * 60 * 1000, LOOKUP_RETRY_MS = 30 * 60 * 1000;
+const _eventsCache = new Map();
+async function soccerEvents(sportKey, now = Date.now()) {
+  const c = _eventsCache.get(sportKey);
+  if (c && now - c.at < EVENTS_TTL_MS) return c.list;
+  let list = [];
+  try {
+    const r = await fetch(`https://api.the-odds-api.com/v4/sports/${sportKey}/events?apiKey=${ODDS_API_KEY}&dateFormat=iso`);
+    if (r.ok) list = (await r.json()).map(e => ({ match: `${e.home_team} vs ${e.away_team}`, sportKey, eventId: e.id, commenceTime: e.commence_time }));
+  } catch (e) { /* hálózati hiba: a következő körben újra */ }
+  _eventsCache.set(sportKey, { at: now, list });
+  return list;
+}
+function lookupTargets(now = Date.now()) {
+  const want = x => {
+    if (!x || x.eventId || x.closing || !/\svs\.?\s/i.test(String(x.match || ""))) return false;
+    if (!oddsApiMarketFor(x.market, x.pick)) return false;
+    if (x.eventLookupAt && now - new Date(x.eventLookupAt).getTime() < LOOKUP_RETRY_MS) return false;
+    const c = parseHuCommence(x.commence);
+    return !c || c.getTime() > now;
+  };
+  const out = [];
+  for (const t of history) {
+    if (t.result && t.result !== "pending") continue;
+    if (t.type === "combo") (t.legs || []).forEach((l, idx) => want(l) && out.push({ id: t.id, idx, s: l }));
+    else if (want(t)) out.push({ id: t.id, idx: null, s: t });
+  }
+  return out;
+}
+let _lookupRunning = false;
+async function resolveManualEvents(now = Date.now()) {
+  if (_lookupRunning || !ODDS_API_KEY) return 0;
+  _lookupRunning = true;
+  try {
+    const targets = lookupTargets(now);
+    if (!targets.length) return 0;
+    const keys = Object.keys(SPORT_MAP).filter(k => SPORT_MAP[k].sport === "soccer");
+    const patches = [];
+    for (const x of targets) {
+      const commence = parseHuCommence(x.s.commence);
+      let found = null;
+      for (const k of keys) {
+        found = clvManual.pickEvent(x.s.match, commence, await soccerEvents(k, now), findMatchEntry, now);
+        if (found) break;
+      }
+      const patch = found
+        ? { sportKey: found.sportKey, eventId: found.eventId, commenceTime: found.commenceTime, eventLookupAt: new Date(now).toISOString() }
+        : { eventLookupAt: new Date(now).toISOString() };
+      patches.push({ ...x, patch });
+      console.log(`CLV-párosítás: ${x.s.match} – ${found ? `${found.match} (${found.sportKey})` : "nincs találat"}`);
+    }
+    history = history.map(t => {
+      const mine = patches.filter(p => p.id === t.id);
+      if (!mine.length) return t;
+      if (t.type !== "combo") return { ...t, ...mine[0].patch };
+      return { ...t, legs: (t.legs || []).map((l, i) => { const p = mine.find(m => m.idx === i); return p ? { ...l, ...p.patch } : l; }) };
+    });
+    refreshTipLists();
+    saveHistory();
+    return patches.filter(p => p.patch.eventId).length;
+  } catch (e) { console.error("CLV-párosítás hiba:", e.message); return 0; }
+  finally { _lookupRunning = false; }
 }
 function clvTargets(now = Date.now()) {
   const due = x => {
@@ -2661,23 +2766,16 @@ async function captureClosingOdds(now = Date.now()) {
     for (const [k, items] of byEvent) {
       const [sportKey, eventId] = k.split("|");
       const markets = [...new Set(items.map(x => oddsApiMarketFor(x.s.market, x.s.pick)).filter(Boolean))];
-      let entry = null, err = null;
+      let ev = null, err = null;
       if (markets.length) {
         try {
           const r = await fetch(`https://api.the-odds-api.com/v4/sports/${sportKey}/events/${eventId}/odds?apiKey=${ODDS_API_KEY}&regions=eu&markets=${markets.join(",")}&oddsFormat=decimal&dateFormat=iso`);
-          if (r.ok) {
-            const ev = await r.json();
-            entry = { match: `${huTeam(ev.home_team)} vs ${huTeam(ev.away_team)}`, odds: buildOddsEntries(ev.bookmakers) };
-          } else err = `HTTP ${r.status}`;
+          if (r.ok) ev = await r.json();
+          else err = `HTTP ${r.status}`;
         } catch (e) { err = e.message; }
       } else err = "a piacra nincs odds (BTTS)";
       for (const x of items) {
-        let closing;
-        if (!entry) closing = { error: err, at };
-        else {
-          const r = checkPickAgainstOdds(entry, x.s.market, x.s.pick);
-          closing = r.error || !r.odds ? { error: r.error || "nincs záró odds", at } : { odds: r.odds, fairProb: r.fairProb ?? null, at };
-        }
+        const closing = ev ? { ...closingFromEvent(ev, x.s), at } : { error: err, at };
         const f = clvFields(x.s, closing);
         patches.push({ ...x, patch: { closing, ...f } });
         console.log(`CLV: ${x.s.match} – ${x.s.pick}: ${closing.odds ? `nyitó ${x.s.openOdds ?? x.s.odds} → záró ${closing.odds} · CLV ${f.clv ?? "–"}%` : `nincs záró odds (${closing.error})`}`);
@@ -2695,7 +2793,7 @@ async function captureClosingOdds(now = Date.now()) {
   } catch (e) { console.error("CLV hiba:", e.message); return 0; }
   finally { _clvRunning = false; }
 }
-setInterval(() => { captureClosingOdds(); }, 5 * 60 * 1000);
+setInterval(async () => { await resolveManualEvents(); await captureClosingOdds(); }, 5 * 60 * 1000);
 
 // Piac szerinti csoport (a CLV-összesítőhöz)
 function marketGroup(market, pick) {
@@ -2708,13 +2806,15 @@ function marketGroup(market, pick) {
 app.get("/api/admin/clv", (req, res) => {
   if (!requireAdmin(req, res)) return;
   const rows = [];
-  let pending = 0, failed = 0;
+  let pending = 0, failed = 0, unmatched = 0;
   for (const t of history) {
     const list = t.type === "combo" ? (t.legs || []).map(l => ({ ...l, src: "Kombi láb" })) : [{ ...t, src: t.type === "free" ? "Free" : "Single" }];
     for (const r of list) {
+      const open = !r.result || r.result === "pending";
       if (r.clv != null) rows.push(r);
       else if (r.closing && r.closing.error) failed++;
-      else if (r.eventId && !r.closing && (!r.result || r.result === "pending")) pending++;
+      else if (r.eventId && !r.closing && open) pending++;
+      else if (!r.eventId && open && r.eventLookupAt) unmatched++;
     }
   }
   const agg = list => {
@@ -2730,7 +2830,9 @@ app.get("/api/admin/clv", (req, res) => {
     rows.forEach(r => (g[key(r)] = g[key(r)] || []).push(r));
     return Object.fromEntries(Object.entries(g).map(([k, v]) => [k, agg(v)]).sort((a, b) => b[1].n - a[1].n));
   };
-  res.json({ total: agg(rows), byMarket: by(r => marketGroup(r.market, r.pick)), bySource: by(r => r.src), waiting: pending, failed });
+  res.json({ total: agg(rows), byMarket: by(r => marketGroup(r.market, r.pick)), bySource: by(r => r.src),
+             byOrigin: by(r => clvManual.isManualClv(r) ? "Kézi (a beírt oddshoz mérve)" : "Generátor"),
+             waiting: pending, failed, unmatched });
 });
 
 // Admin-próba: milyen piacokat kínál az Odds API egy liga legközelebbi meccsére (~1 kredit / piac)

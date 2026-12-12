@@ -1877,15 +1877,18 @@ async function showClvSummary() {
   const sg = x => x == null ? "–" : `${x > 0 ? "+" : ""}${x}%`;
   const line = (k, a) => `${k}: ${a.n} db · átlag CLV ${sg(a.avgClv)} · pozitív ${a.positivePct}%` + (a.avgClosingEv != null ? ` · záró EV (TMP odds) ${sg(a.avgClosingEv)}` : "");
   if (!d.total || !d.total.n) {
-    alert(`Még nincs CLV-adat.\nA záró oddsot a rendszer a kezdés előtt ~2–14 perccel rögzíti (csak az új tippeknél).\nVárakozik: ${d.waiting || 0} · nem sikerült: ${d.failed || 0}`);
+    alert(`Még nincs CLV-adat.\nA záró oddsot a rendszer a kezdés előtt ~2–14 perccel rögzíti (csak az új tippeknél).\nVárakozik: ${d.waiting || 0} · nem sikerült: ${d.failed || 0} · nem talált meccset: ${d.unmatched || 0}`);
     return;
   }
   alert([
     line("Összesen", d.total), "",
     "Piac szerint:", ...Object.entries(d.byMarket || {}).map(([k, a]) => "  " + line(k, a)), "",
     "Típus szerint:", ...Object.entries(d.bySource || {}).map(([k, a]) => "  " + line(k, a)), "",
-    `Rögzítésre vár: ${d.waiting || 0} · nem sikerült: ${d.failed || 0}`,
-    "", "CLV = záró piaci esély / tippeléskori piaci esély − 1. Tartósan pozitív átlag = valódi előny.",
+    "Eredet szerint:", ...Object.entries(d.byOrigin || {}).map(([k, a]) => "  " + line(k, a)), "",
+    `Rögzítésre vár: ${d.waiting || 0} · nem sikerült: ${d.failed || 0} · nem talált meccset: ${d.unmatched || 0}`,
+    "", "Generátor: CLV = záró piaci esély / tippeléskori piaci esély − 1.",
+    "Kézi tipp: CLV = záró (Pinnacle) esély × a beírt odds − 1, vagyis megverte-e a rögzített odds a piac végső árát.",
+    "Tartósan pozitív átlag = valódi előny.",
   ].join("\n"));
 }
 
