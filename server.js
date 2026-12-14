@@ -3040,7 +3040,7 @@ app.post("/api/history/:id/make-free", (req, res) => {
     return res.json({ ok: true, approved: isApproved(tip) });
   }
 
-  history  = history.map(t => t.id === id ? { ...t, type: "free", approved: false, sent: false, freeSent: false } : t);
+  history  = history.map(t => t.id === id ? { ...t, type: "free", approved: false, sent: false, freeSent: false, emailSent: false } : t);
   aiTips   = aiTips.filter(t => t.id !== id);
   freeTips = history.filter(t => t.type === "free" && (!t.result || t.result === "pending"));
   saveHistory();
@@ -3218,6 +3218,19 @@ app.post("/api/tips/send", async (req, res) => {
   }
 
   // ── E-mail értesítő az összes aktív előfizetőnek ────────────────
+  // A free tipp Telegram-küldése hibára futhat, miközben az e-mail már kiment.
+  // Az emailSent jelölés megakadályozza, hogy az újrapróbáláskor az e-mail is újra kimenjen.
+  const emailFreesToSend = freesToSend.filter(t => !t.emailSent);
+  if (emailFreesToSend.length) {
+    const emailIds = new Set(emailFreesToSend.map(t => t.id));
+    const markEmail = t => emailIds.has(t.id) ? { ...t, emailSent: true } : t;
+    history = history.map(markEmail);
+    freeTips = freeTips.map(markEmail);
+    saveHistory();
+  }
+  if (!singlesToSend.length && !combosToSend.length && !emailFreesToSend.length) {
+    return res.json({ ok: telegramErrors.length === 0, sent: total - telegramErrors.length, telegramErrors });
+  }
   const recipients = usersDb.all().filter(u =>
     !u.isAdmin && u.emailVerified !== false && !(usersDb.findById(u.id) || {}).disabled &&
     (u.plan === "pro" || !auth.PAID_MODE || trial.isActive(u))      // a VIP próbaidősök is megkapják
@@ -3231,7 +3244,7 @@ app.post("/api/tips/send", async (req, res) => {
   (async () => {
     let ok = 0, skipped = 0;
     for (const u of recipients) {
-      const r = await mailer.sendNewTips(u.email, singlesToSend, combosToSend, freesToSend)
+      const r = await mailer.sendNewTips(u.email, singlesToSend, combosToSend, emailFreesToSend)
         .catch(e => ({ ok: false, error: e.message }));
       if (r && r.quota) skipped++; else if (!r || r.ok !== false) ok++;
       await sleep(600);
