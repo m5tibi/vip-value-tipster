@@ -951,7 +951,8 @@ function renderFreeTipSection() {
       if (tip.approved === false) {
         adminBtns = `<div style="margin-top:10px">${adminTipControls(tip)}</div>`;
       } else {
-        adminBtns = `<div style="margin-top:10px">
+        adminBtns = `<div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap">
+          <button style="background:#1565c0;color:#fff;border:none;font-size:11px;padding:4px 10px;border-radius:6px;font-weight:700;cursor:pointer" onclick="resendFreeTelegram('${tip.id}')">📲 Free újraküldése Telegramra</button>
           <button class="btn-del" style="font-size:11px;padding:4px 10px" onclick="deleteTip('${tip.id}')">🗑️ Törlés</button>
         </div>`;
       }
@@ -1554,7 +1555,8 @@ function adminFreeBtns(t) {
   } else {
     resBtn = '<button class="btn-push" style="font-size:11px;padding:4px 10px" data-fid="' + id + '" data-r="pending" onclick="setFreeResult2(event)">Visszaall.</button>';
   }
-  return '<div style="margin-top:10px;display:flex;gap:6px;flex-wrap:wrap">' + editBtn + resBtn + '</div>';
+  var resendBtn = isPending ? '<button style="background:#1565c0;color:#fff;border:none;font-size:11px;padding:4px 10px;border-radius:6px;font-weight:700;cursor:pointer" onclick="resendFreeTelegram(\'' + id + '\')">📲 Free újraküldése Telegramra</button>' : '';
+  return '<div style="margin-top:10px;display:flex;gap:6px;flex-wrap:wrap">' + editBtn + resendBtn + resBtn + '</div>';
 }
 
 function editFree(e) { var id = e.target.getAttribute('data-fid'); editNote(id, e.target); }
