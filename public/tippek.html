@@ -1555,8 +1555,7 @@ function adminFreeBtns(t) {
   } else {
     resBtn = '<button class="btn-push" style="font-size:11px;padding:4px 10px" data-fid="' + id + '" data-r="pending" onclick="setFreeResult2(event)">Visszaall.</button>';
   }
-  var resendBtn = isPending ? '<button style="background:#1565c0;color:#fff;border:none;font-size:11px;padding:4px 10px;border-radius:6px;font-weight:700;cursor:pointer" onclick="resendFreeTelegram(\'' + id + '\')">📲 Free újraküldése Telegramra</button>' : '';
-  return '<div style="margin-top:10px;display:flex;gap:6px;flex-wrap:wrap">' + editBtn + resendBtn + resBtn + '</div>';
+  return '<div style="margin-top:10px;display:flex;gap:6px;flex-wrap:wrap">' + editBtn + resBtn + '</div>';
 }
 
 function editFree(e) { var id = e.target.getAttribute('data-fid'); editNote(id, e.target); }
