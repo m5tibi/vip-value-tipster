@@ -282,24 +282,54 @@ async function sendTelegram(text, attempt = 1) {
       console.warn(`Telegram (privát) timeout/hiba – újrapróbálkozás 10s múlva...`);
       setTimeout(() => sendTelegram(text, 2), 10000);
     } else {
-      console.error("Telegram (privát) hiba (2. kísérlet):", e.message);
+      console.error("Telegram (privát) hiba (2. kísérlet):", String(e.message || e).replaceAll(TG_BOT_TOKEN, "[redaktálva]"));
     }
   }
 }
 
 // Publikus csatorna üzenet (csak ingyenes tippek)
+// Hálózati hiba (pl. ECONNRESET) esetén automatikusan újrapróbálja.
 async function sendToChannel(text) {
-  if (!TG_BOT_TOKEN || !TG_CHAT_ID) return;
-  try {
-    const r    = await fetch(`https://api.telegram.org/bot${TG_BOT_TOKEN}/sendMessage`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ chat_id: TG_CHAT_ID, text, parse_mode: "HTML" })
-    });
-    const data = await r.json();
-    if (!data.ok) console.error("Telegram (csatorna) hiba:", JSON.stringify(data));
-    else console.log("Telegram csatorna: üzenet elküldve ✓");
-  } catch (e) { console.error("Telegram (csatorna) hiba:", e.message); }
+  if (!TG_BOT_TOKEN || !TG_CHAT_ID) {
+    const error = !TG_BOT_TOKEN ? "TG_BOT_TOKEN nincs beállítva" : "TG_CHAT_ID nincs beállítva";
+    console.error("Telegram (csatorna) hiba:", error);
+    return { ok: false, error };
+  }
+  const clean = value => String(value ?? "").replaceAll(TG_BOT_TOKEN, "[redaktálva]");
+  let lastError = "Ismeretlen Telegram-hiba";
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    try {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 15000);
+      let r;
+      try {
+        r = await fetch(`https://api.telegram.org/bot${TG_BOT_TOKEN}/sendMessage`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ chat_id: TG_CHAT_ID, text, parse_mode: "HTML" }),
+          signal: ctrl.signal
+        });
+      } finally {
+        clearTimeout(timer);
+      }
+      const data = await r.json();
+      if (data.ok) {
+        console.log("Telegram csatorna: üzenet elküldve ✓");
+        return { ok: true };
+      }
+      lastError = clean(data.description || JSON.stringify(data));
+      // API-hibánál (pl. jogosultság, rossz chat ID) az újrapróbálás nem segít.
+      break;
+    } catch (e) {
+      lastError = clean(e.message || e);
+      if (attempt < 3) {
+        console.warn(`Telegram (csatorna) hálózati hiba – újrapróbálkozás (${attempt + 1}/3)...`);
+        await new Promise(resolve => setTimeout(resolve, attempt * 3000));
+      }
+    }
+  }
+  console.error("Telegram (csatorna) hiba:", lastError);
+  return { ok: false, error: lastError };
 }
 
 // ── Ázsiai kiértékelés ────────────────────────────────────
@@ -3112,7 +3142,7 @@ app.post("/api/history/:id/make-free", (req, res) => {
     return res.json({ ok: true, approved: isApproved(tip) });
   }
 
-  history  = history.map(t => t.id === id ? { ...t, type: "free", approved: false } : t);
+  history  = history.map(t => t.id === id ? { ...t, type: "free", approved: false, sent: false, freeSent: false } : t);
   aiTips   = aiTips.filter(t => t.id !== id);
   freeTips = history.filter(t => t.type === "free" && (!t.result || t.result === "pending"));
   saveHistory();
@@ -3159,6 +3189,37 @@ app.patch("/api/history/:id/approve", (req, res) => {
   res.json({ ok: true });
 });
 
+
+// Egy jóváhagyott Free tipp újraküldése a publikus Telegram-csatornára.
+// Akkor kell, ha egy korábbi csatornaküldés hibára futott, de a tipp már sent jelölést kapott.
+app.post("/api/history/:id/resend-free-telegram", async (req, res) => {
+  if (!requireAdmin(req, res)) return;
+  const tip = history.find(t => t.id === req.params.id);
+  if (!tip || tip.type !== "free") return res.status(404).json({ ok: false, error: "Free tipp nem található" });
+  if (!isApproved(tip)) return res.status(400).json({ ok: false, error: "A tipp még nincs jóváhagyva" });
+  if (tip.result && tip.result !== "pending") return res.status(400).json({ ok: false, error: "A tipp már lezárult" });
+
+  const tgE = s => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  const noteStr = tip.note ? `\n\n<i>${tgE(tip.note)}</i>` : "";
+  const league = tip.sportLabel && tip.sportLabel.trim() !== "⚽" ? `${tgE(tip.sportLabel)}\n` : "";
+  const msg = `🆓 <b>INGYENES TIPP</b>\n\n` +
+    league +
+    `<b>${tgE(tip.match)}</b>\n` +
+    `${tip.market ? tgE(tip.market) + ": " : ""}<b>${tgE(tip.pick)}</b> @${tip.odds} | 🕐 ${tip.commence || "–"}` +
+    noteStr +
+    `\n\n🌐 <a href="https://90perc.hu">90perc.hu</a> | ` +
+    `📲 <a href="${TG_PUBLIC_LINK}">Csatlakozz a csatornához</a>`;
+
+  const result = await sendToChannel(msg);
+  if (!result.ok) return res.status(502).json({ ok: false, error: result.error });
+
+  const set = t => t.id === tip.id ? { ...t, sent: true, freeSent: true } : t;
+  history = history.map(set);
+  freeTips = freeTips.map(set);
+  saveHistory();
+  res.json({ ok: true });
+});
+
 // Jóváhagyott, még el nem küldött tippek kézi kiküldése Telegramra + e-mailben
 app.post("/api/tips/send", async (req, res) => {
   if (!requireAdmin(req, res)) return;
@@ -3173,8 +3234,8 @@ app.post("/api/tips/send", async (req, res) => {
   }
 
   // Sent jelölés minden tömbben
-  const sentIds = new Set([...singlesToSend, ...combosToSend, ...freesToSend].map(t => t.id));
-  const freeComboIds = new Set(freeCombosToSend.map(t => t.id));
+  const sentIds = new Set([...singlesToSend, ...combosToSend].map(t => t.id));
+  const freeComboIds = new Set();
   const mark = t => {
     let o = sentIds.has(t.id) ? { ...t, sent: true } : t;
     if (freeComboIds.has(t.id)) o = { ...o, freeSent: true };
@@ -3213,9 +3274,12 @@ app.post("/api/tips/send", async (req, res) => {
   }
 
   const tgE = s => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  const telegramErrors = [];
+  const deliveredFreeIds = new Set();
+  const deliveredFreeComboIds = new Set();
   // Free tippek → publikus csatorna
   if (freesToSend.length) {
-    freesToSend.forEach(t => {
+    for (const t of freesToSend) {
       const noteStr = t.note ? `\n\n<i>${tgE(t.note)}</i>` : "";      // a Telegram a linkeket magától kattinthatóvá teszi
       const league = t.sportLabel && t.sportLabel.trim() !== "⚽" ? `${tgE(t.sportLabel)}\n` : "";
       const msg = `🆓 <b>INGYENES TIPP</b>\n\n`+
@@ -3225,18 +3289,35 @@ app.post("/api/tips/send", async (req, res) => {
         noteStr+
         `\n\n🌐 <a href="https://90perc.hu">90perc.hu</a> | `+
         `📲 <a href="${TG_PUBLIC_LINK}">Csatlakozz a csatornához</a>`;
-      sendToChannel(msg).catch(e => console.error("Telegram csatorna hiba:", e.message));
-    });
+      const result = await sendToChannel(msg);
+      if (result.ok) deliveredFreeIds.add(t.id);
+      else telegramErrors.push({ id: t.id, match: t.match, error: result.error });
+    }
   }
   // Free kombik → publikus csatorna
-  freeCombosToSend.forEach(c => {
+  for (const c of freeCombosToSend) {
     const legs = (c.legs || []).map(l => `– ${l.sportLabel && l.sportLabel.trim() !== "⚽" ? tgE(l.sportLabel) + "\n   " : ""}<b>${tgE(l.match)}</b>\n   ${l.market ? tgE(l.market) + ": " : ""}${tgE(l.pick)} @${l.odds}${l.commence ? ` | 🕐 ${tgE(l.commence)}` : ""}`).join("\n");
     const note = String(c.note || "").trim();
     const noteStr = note && !/^\d+\s*lábas kötés$/i.test(note) ? `\n\n<i>${tgE(note)}</i>` : "";
     const msg = `🆓 <b>INGYENES KOMBI</b> (${(c.legs || []).length} lábas, össz odds: ${c.odds})\n\n${legs}${noteStr}` +
       `\n\n🌐 <a href="https://90perc.hu">90perc.hu</a> | 📲 <a href="${TG_PUBLIC_LINK}">Csatlakozz a csatornához</a>`;
-    sendToChannel(msg).catch(e => console.error("Telegram csatorna hiba:", e.message));
-  });
+    const result = await sendToChannel(msg);
+    if (result.ok) deliveredFreeComboIds.add(c.id);
+    else telegramErrors.push({ id: c.id, match: "Free kombi", error: result.error });
+  }
+
+  if (deliveredFreeIds.size || deliveredFreeComboIds.size) {
+    const markDelivered = t => {
+      let o = t;
+      if (deliveredFreeIds.has(t.id)) o = { ...o, sent: true, freeSent: true };
+      if (deliveredFreeComboIds.has(t.id)) o = { ...o, freeSent: true };
+      return o;
+    };
+    history = history.map(markDelivered);
+    comboTips = comboTips.map(markDelivered);
+    freeTips = freeTips.map(markDelivered);
+    saveHistory();
+  }
 
   // ── E-mail értesítő az összes aktív előfizetőnek ────────────────
   const recipients = usersDb.all().filter(u =>
@@ -3260,7 +3341,7 @@ app.post("/api/tips/send", async (req, res) => {
     console.log(`Tip e-mail: ${ok} elküldve${skipped ? `, ${skipped} kihagyva (napi e-mail keret)` : ""} · ma ${mailQuota.used()}/${mailQuota.LIMIT} levél`);
   })();
 
-  res.json({ ok: true, sent: total });
+  res.json({ ok: telegramErrors.length === 0, sent: total - telegramErrors.length, telegramErrors });
 });
 
 // Az utolsó hibás (nem értelmezhető) AI válasz letöltése – hibakereséshez (admin)
