@@ -797,9 +797,12 @@ function adminTipControls(t) {
     : t.type === "combo" && t.free
       ? `<button style="${freeBtnCss};background:#37474f;color:#fff" onclick="makeVip('${t.id}')">↩️ Vissza VIP-be</button>`
       : `<button style="${freeBtnCss}" onclick="makeFree('${t.id}', ${t.type === "combo"}, ${t.approved !== false})">🆓 Free-nek</button>`;
+  const resendFreeBtn = t.type === "free" && approved && (!t.result || t.result === "pending")
+    ? `<button style="background:#1565c0;color:#fff;border:none;font-size:11px;padding:4px 10px;border-radius:6px;font-weight:700;cursor:pointer" onclick="resendFreeTelegram('${t.id}')">📲 Free újraküldése Telegramra</button>`
+    : "";
   const mondomatutitBtn = `<button id="mm-btn-${t.id}" style="background:#6B46C1;color:#fff;border:none;font-size:11px;padding:4px 10px;border-radius:6px;font-weight:700;cursor:pointer" onclick="pushToMondomatutit('${t.id}')">→ Mondomatutit</button>`;
   return `${adminValueBox(t)}<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px;padding-top:8px;border-top:1px dashed #2a3550">
-    ${badge}${approveBtn}${makeFreeBtn}${mondomatutitBtn}
+    ${badge}${approveBtn}${makeFreeBtn}${resendFreeBtn}${mondomatutitBtn}
     <button class="btn-del" style="font-size:11px;padding:4px 10px" onclick="deleteTip('${t.id}')">🗑️ Törlés</button>
     <button class="btn-push" style="font-size:11px;padding:4px 10px" onclick="editNote('${t.id}',this)">✏️ Szerkesztés</button>
   </div>`;
@@ -1860,11 +1863,20 @@ async function approveTip(id) {
   showStatus("✅ Tipp jóváhagyva");
 }
 
+async function resendFreeTelegram(id) {
+  const r = await fetch(`/api/history/${encodeURIComponent(id)}/resend-free-telegram`, { method: "POST", headers: adminHeaders() });
+  if (!(await handleAdminResp(r))) return;
+  const d = await r.json().catch(() => ({}));
+  if (r.ok && d.ok) showStatus("📲 Free tipp elküldve a publikus Telegram-csatornára");
+  else showStatus("❌ Telegram csatornahiba: " + (d.error || r.status), true);
+}
+
 async function sendTips() {
   const r = await fetch("/api/tips/send",{method:"POST", headers: adminHeaders()});
   if (!(await handleAdminResp(r))) return;
   const d = await r.json().catch(()=>({}));
-  showStatus(d.sent ? `📤 ${d.sent} tipp kiküldve Telegramra` : "Nincs kiküldendő jóváhagyott tipp");
+  if (d.telegramErrors && d.telegramErrors.length) showStatus("❌ Telegram csatornahiba: " + d.telegramErrors.map(e => `${e.match}: ${e.error}`).join("; "), true);
+  else showStatus(d.sent ? `📤 ${d.sent} tipp kiküldve Telegramra` : "Nincs kiküldendő jóváhagyott tipp");
 }
 
 async function loadStatus() {}
