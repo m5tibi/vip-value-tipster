@@ -1402,6 +1402,7 @@ function renderFreeTipCard(t) {
       <span style="background:#0d1b2a;border:1px solid #1a2f4a;border-radius:6px;padding:3px 10px;color:#f59e0b;font-weight:700;font-size:14px">@${o}</span>
     </div>
     ${t.note?`<div class="tip-note" style="color:#78909c;font-size:13px;line-height:1.6;border-top:1px solid #1e3a2f;padding-top:10px">${noteHTML(t.note)}</div>`:''}
+    ${isAdmin() ? adminValueBox(t) : ''}
     ${isAdmin() ? adminFreeBtns(t) : ''}
     ${t.result && t.result !== 'pending' ? `
     <div style="margin-top:10px;padding-top:10px;border-top:1px solid #1e3a2f;display:flex;align-items:center;gap:10px">
