@@ -23,6 +23,7 @@ router.get("/api/admin/users", (req, res) => {
     cancelledAt: u.cancelledAt || null,
     extendedUntil: (usersDb.findById(u.id) || {}).extendedUntil || null,
     subscriptionStatus: u.subscriptionStatus || null,
+    accessIssue: auth.accessIssue(usersDb.findById(u.id) || u),
     stripeCustomerId: u.stripeCustomerId || null,
     trialStartedAt: u.trialStartedAt || null,
     trialEndsAt: u.trialEndsAt || null,
