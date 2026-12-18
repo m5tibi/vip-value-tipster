@@ -48,6 +48,10 @@
   .hero-sub{font-size:14px;color:var(--muted);max-width:480px;margin:0 auto}
 
   /* STATS SCOREBOARD */
+  .tier-wrap{max-width:860px;margin:18px auto 0;padding:0 20px}
+  .tier-wrap table{width:100%;border-collapse:collapse;font-size:13px}
+  .tier-wrap th,.tier-wrap td{padding:7px 8px;border-bottom:1px solid var(--border);text-align:right}
+  .tier-wrap th:first-child,.tier-wrap td:first-child{text-align:left}
   .scoreboard{max-width:860px;margin:32px auto 0;padding:0 20px;
               display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px}
   .score-card{background:var(--surf);border:1px solid var(--border);border-radius:var(--radius);
@@ -203,8 +207,13 @@ button.lang-toggle{background:transparent;border:1px solid #1a2f4a;border-radius
 <div class="scoreboard" id="scoreboard" style="display:none">
   <div class="score-card"><div class="score-num" id="s-settled">–</div><div class="score-label" data-i18n="stat.s_settled">Lezárt tipp</div></div>
   <div class="score-card"><div class="score-num green" id="s-wr">–</div><div class="score-label" data-i18n="stat.s_wr">Nyerési arány</div><div class="score-sub" data-i18n="stat.s_wr_sub">döntetlen és fél-eredmény nélkül</div></div>
-  <div class="score-card"><div class="score-num gold" id="s-profit">–</div><div class="score-label" data-i18n="stat.s_profit">Profit (egység)</div><div class="score-sub" data-i18n="stat.s_profit_sub">1 egység = 1 téted</div></div>
+  <div class="score-card"><div class="score-num gold" id="s-profit">–</div><div class="score-label" data-i18n="stat.s_profit">Profit (egység)</div><div class="score-sub" data-i18n="stat.s_profit_sub">a tétek a tippszint szerint</div></div>
   <div class="score-card"><div class="score-num" id="s-roi">–</div><div class="score-label" data-i18n="stat.s_roi">ROI</div><div class="score-sub" data-i18n="stat.s_roi_sub">return on investment</div></div>
+</div>
+
+<div class="tier-wrap" id="tier-section" style="display:none">
+  <div class="chart-title" style="margin-bottom:8px"><span>Bontás tippszint szerint</span></div>
+  <div id="tier-table"></div>
 </div>
 
 <div class="chart-wrap" id="chart-section" style="display:none">
@@ -324,6 +333,7 @@ function updateScoreboard(stats) {
   }
   if (sc) sc.style.display = "";
   if (ch) ch.style.display = "";
+  renderTierTable(typeof scoreTips === "function" ? scoreTips() : allTips);
   const sEl = id => document.getElementById(id);
   sEl('s-settled').textContent = stats.settled ?? '–';
   if (stats.winRate != null) {
@@ -347,6 +357,27 @@ function updateScoreboard(stats) {
     sEl('s-roi').textContent = '–';
     sEl('s-roi').className = 'score-num';
   }
+}
+
+// Tippszintenkénti bontás (admin): tét, profit, ROI – ugyanaz a szabály, mint a szerveren
+function renderTierTable(tips) {
+  const box = document.getElementById('tier-section');
+  const settled = tips.filter(statTip);
+  const order = ['value', 'extra', 'kombi', 'nagykombi', 'free'];
+  const rows = order.map(k => {
+    const sub = settled.filter(t => statTierOf(t) === k);
+    if (!sub.length) return '';
+    const c = statCalc(sub);
+    const staked = sub.reduce((a, t) => a + statStake(t), 0);
+    const label = k === 'free' ? '🆓 Free' : STAT_TIERS[k].label;
+    const cls = c.profit >= 0 ? 'pos' : 'neg';
+    return `<tr><td>${label}</td><td>${c.settled}</td><td>${c.winRate != null ? c.winRate + '%' : '–'}</td>
+      <td>${staked.toFixed(2).replace('.', ',')}</td><td class="td-pl ${cls}">${(c.profit >= 0 ? '+' : '') + c.profit.toFixed(2)}</td>
+      <td>${c.roi != null ? (c.roi >= 0 ? '+' : '') + c.roi + '%' : '–'}</td></tr>`;
+  }).join('');
+  if (!rows) { box.style.display = 'none'; return; }
+  box.style.display = '';
+  document.getElementById('tier-table').innerHTML = `<table><thead><tr><th>Szint</th><th>Lezárt</th><th>Nyerési arány</th><th>Tét (egység)</th><th>Profit</th><th>ROI</th></tr></thead><tbody>${rows}</tbody></table>`;
 }
 
 function renderTable(tips) {
@@ -373,7 +404,7 @@ function renderTable(tips) {
       <td class="td-match"><span class="td-match-mobile-date">${formatDate(t.commence || t.addedAt)}</span>${t.type==='combo'
         ? `${t.free ? '<span class="badge push">🆓</span> ' : ''}<span class="badge combo">🎰 Kombi (${t.legN || (t.legs||[]).length} láb)</span><br/><span style="font-size:11px;color:var(--muted)">${(t.legs||[]).map(l=>l.pick).join(' + ')}</span>`
         : t.type==='free' ? `<span class="badge push">🆓</span> ${t.match||'–'}`
-        : t.match||'–'}</td>
+        : t.match||'–'}${t.tier && STAT_TIERS[t.tier] ? `<br/><span style="font-size:10px;color:var(--muted)">${STAT_TIERS[t.tier].label} · ${statStakeLabel(statStake(t))}</span>` : ''}</td>
       <td class="td-pick">${t.type==='combo'
         ? `<span style="font-size:11px;color:var(--muted)">${(t.legs||[]).map(l=>(l.match||'').split(' vs ')[0]).join(' + ')}</span>`
         : `<span class="market-badge" style="font-size:10px;color:var(--muted);display:block">${t.market||''}</span>${t.pick||''}`}</td>
