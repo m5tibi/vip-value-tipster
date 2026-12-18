@@ -73,10 +73,22 @@ function hasAccess(user) {
   if (user.isAdmin) return true;
   if (!PAID_MODE) return true;
   if (user.trialEndsAt && new Date(user.trialEndsAt) > new Date()) return true;
-  if (user.plan !== "pro") return false;
-  if (!["active", "trialing"].includes(user.subscriptionStatus || "")) return false;
-  if (user.currentPeriodEnd && new Date(user.currentPeriodEnd) < new Date()) return false;
-  return true;
+  return accessIssue(user) === null;
+}
+
+// Miért nincs hozzáférése egy fizető (pro) tagnak? null = van hozzáférése.
+// A lejárat a paidUntil és a currentPeriodEnd közül a későbbi: a tagok oldalon a paidUntil
+// látszik ("Lejárat"), ezért ha az a jövőben van, a tag hozzáfér – akkor is, ha egy régebbi kódverzió
+// vagy egy Stripe-esemény a currentPeriodEnd / subscriptionStatus mezőt nem frissítette.
+function accessIssue(user) {
+  if (!user) return "nincs belépve";
+  if (user.isAdmin || !PAID_MODE) return null;
+  if (user.disabled) return "kizárva";
+  if (user.trialEndsAt && new Date(user.trialEndsAt) > new Date()) return null;
+  if (user.plan !== "pro") return "nem fizető csomag";
+  const ends = [user.paidUntil, user.currentPeriodEnd].map(d => Date.parse(d)).filter(Number.isFinite);
+  if (ends.length && Math.max(...ends) < Date.now()) return "lejárt előfizetés";
+  return null;
 }
 
 // Middleware: belépés kötelező
@@ -123,6 +135,7 @@ function readPurposeToken(purpose, token, extraFor) {
 }
 
 module.exports = {
+  accessIssue,
   COOKIE, PAID_MODE,
   setSession, clearSession, attachUser,
   hasAccess, requireLogin, requireAccess,

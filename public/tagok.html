@@ -324,6 +324,7 @@ function renderList() {
 
     const metaItems = [];
     metaItems.push(`Csatlakozott: ${u.createdAt ? new Date(u.createdAt).toLocaleDateString('hu-HU') : '–'}`);
+    if (u.accessIssue && (isPro || trialOn)) metaItems.push(`<span class="meta-item" style="color:#ff8a80;font-weight:700">⚠️ Nem látja a VIP-tippeket: ${u.accessIssue}</span>`);
     if (u.paidUntil) metaItems.push(`<span class="meta-item highlight">Lejárat: ${new Date(u.paidUntil).toLocaleDateString('hu-HU')}${u.extendedUntil ? ' (kézzel hosszabbítva)' : ''}</span>`);
     if (u.cancelledAt) metaItems.push(`<span class="meta-item red">Lemondva: ${new Date(u.cancelledAt).toLocaleDateString('hu-HU')}</span>`);
     if (!u.emailVerified) metaItems.push('⏳ Nem megerősített');

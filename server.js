@@ -2146,6 +2146,30 @@ function checkExpiredSubscriptions() {
 // Indításkor azonnal lefut (startup után fogja az esetleg lejártakat kezelni)
 checkExpiredSubscriptions();
 
+// Adatjavítás: fizető (pro) tag, akinek a lejárata (paidUntil) a jövőben van, de a hozzáférést is
+// meghatározó mezők elmaradtak (régi kódverzió vagy Stripe-esemény után): subscriptionStatus nem aktív,
+// vagy a currentPeriodEnd korábbi a lejáratnál. Ilyenkor a tagok oldalon "FIZETŐ" látszott, de a
+// VIP-tippeket nem látta. Indításkor rendbe tesszük, és szólunk az adminnak.
+function repairPaidAccess() {
+  const now = Date.now();
+  const fixed = [];
+  for (const u of usersDb.all()) {
+    if (u.isAdmin || u.disabled || u.plan !== "pro") continue;
+    const paid = Date.parse(u.paidUntil);
+    if (!Number.isFinite(paid) || paid < now) continue;
+    const cpe = Date.parse(u.currentPeriodEnd);
+    const statusOk = ["active", "trialing"].includes(u.subscriptionStatus || "");
+    if (statusOk && Number.isFinite(cpe) && cpe >= paid) continue;
+    usersDb.update(u.id, { subscriptionStatus: statusOk ? u.subscriptionStatus : "active", currentPeriodEnd: u.paidUntil });
+    fixed.push(`${u.email} (státusz: ${u.subscriptionStatus || "–"}, periódusvég: ${u.currentPeriodEnd ? new Date(u.currentPeriodEnd).toLocaleDateString("hu-HU") : "–"})`);
+  }
+  if (!fixed.length) return;
+  console.log(`Hozzáférés javítva ${fixed.length} fizető tagnál: ${fixed.join("; ")}`);
+  const esc = x => String(x).replace(/&/g, "&amp;").replace(/</g, "&lt;");
+  sendTelegram(`🔧 <b>Hozzáférés javítva</b> (${fixed.length} fizető tag)\n${fixed.map(esc).join("\n")}`).catch(() => {});
+}
+repairPaidAccess();
+
 // ── VIP próbaidő e-mailek: kampány-ajánlatok (napi kerettel), lejárat előtti emlékeztető, lejárat ──
 // A Resend ingyenes csomagja napi 100 levelet enged (a tipp-értesítők is ebbe számítanak), ezért a
 // kampány hullámokban megy: csak annyi ajánlat, amennyi próbaidős belefér a napi tipp-e-mailekbe
