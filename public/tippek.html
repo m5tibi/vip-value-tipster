@@ -1439,9 +1439,12 @@ function renderLocked(needSubscription, freeTips, freeCombos = [], vipCounts = n
        ${ME.trial && ME.trial.eligible && !ME.trial.used && !ME.trial.needVerify
          ? `<div style="margin-top:10px"><button onclick="startTrial()" style="cursor:pointer;background:transparent;color:#80d8ff;border:1px solid #1f5a7a;border-radius:9px;padding:10px 20px;font-weight:700;font-size:14px">${tf('tips.trial_paywall_btn', { n: ME.trial.days })}</button></div>` : ''}
        <div style="margin-top:10px;font-size:11px;color:#546e7a">${window.t('tips.cancellable')}</div>`
-    : `<button class="btn-send" style="padding:11px 22px;font-size:14px;background:#ffc107;color:#060e1b" onclick="openAuthModal('register')">${window.t('tips.reg_cta')}</button>
+    : `<div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap">
+         <button class="btn-send" style="padding:11px 22px;font-size:14px;background:#ffc107;color:#060e1b" onclick="openAuthModal('register')">${window.t('tips.reg_cta')}</button>
+         <button onclick="openAuthModal('login')" style="cursor:pointer;padding:11px 22px;font-size:14px;font-weight:800;background:transparent;color:#ffc107;border:2px solid #ffc107;border-radius:9px">${window.t('tips.member_login_btn')}</button>
+       </div>
        ${ME.trialDays ? `<div style="margin-top:10px;font-size:12px;color:#80d8ff">${tf('tips.trial_reg_note', { n: ME.trialDays })}</div>` : ''}
-       <div style="margin-top:10px;font-size:12px;color:#546e7a">${window.t('tips.has_account')} <a href="#" onclick="event.preventDefault();openAuthModal('login')" style="color:#ffc107;font-weight:700;text-decoration:none">${window.t('tips.login_link')}</a></div>`;
+       <div style="margin-top:10px;font-size:11px;color:#546e7a">${window.t('tips.inapp_login_hint')}</div>`;
   document.getElementById("ai-list").innerHTML = `<div class="vip-teaser">${cards}
     <div class="vip-lock">
       <div style="font-size:28px;margin-bottom:6px">🔒</div>
