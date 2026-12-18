@@ -13,6 +13,7 @@ const trial   = require("./lib/trial");
 const mailQuota = require("./lib/mailQuota");
 const { parseLenient } = require("./lib/jsonRepair");
 const clvManual = require("./lib/clvManual");
+const tiers = require("./lib/tiers");
 const { BASE_URL, TG_PUBLIC_LINK } = require("./lib/config");
 
 const app = express();
@@ -353,17 +354,20 @@ function settleQuarter(x, line) {
 }
 
 const SETTLED = ["won", "lost", "push", "half_won", "half_lost"];
-// Egy lezárt tipp profitja egységben (1 = teljes tét).
+// Egy lezárt tipp profitja egységben, a tipp tétjével (stake) szorozva.
 function tipProfit(t) {
   const o = parseFloat(t.odds) || 0;
+  let p;
   switch (t.result) {
-    case "won":       return o - 1;
-    case "half_won":  return (o - 1) / 2;
-    case "lost":      return -1;
-    case "half_lost": return -0.5;
-    default:          return 0;                  // push
+    case "won":       p = o - 1; break;
+    case "half_won":  p = (o - 1) / 2; break;
+    case "lost":      p = -1; break;
+    case "half_lost": p = -0.5; break;
+    default:          p = 0;                     // push
   }
+  return p * tiers.stakeOf(t);
 }
+const stakedSum = list => list.reduce((a, t) => a + tiers.stakeOf(t), 0);
 function nowHu() {
   return new Date().toLocaleString("hu-HU", { timeZone: "Europe/Budapest" });
 }
@@ -389,7 +393,7 @@ function calcStats() {
   const decidedW = won + halfWon * 0.5;
   const decidedN = won + lost + halfWon + halfLost;
   const wr        = decidedN ? ((decidedW/decidedN)*100).toFixed(0)+"%" : "–";
-  const roi       = settled.length ? ((profit/settled.length)*100).toFixed(1) : "–";
+  const roi       = settled.length ? ((profit/stakedSum(settled))*100).toFixed(1) : "–";
   const profitStr = settled.length ? (profit>=0?"+":"")+profit.toFixed(2) : "–";
   const roiStr    = roi!=="–" ? (profit>=0?"+":"")+roi+"%" : "–";
   return { total: tips.length, won, lost, push, halfWon, halfLost, pend, wr, profitStr, roiStr };
@@ -400,7 +404,7 @@ function comboProfit(t) {
   if (!SETTLED.includes(t.result)) return 0;
   const payout = t.comboPayout != null ? t.comboPayout
                : (t.result === "won" ? (parseFloat(t.odds) || 0) : t.result === "push" ? 1 : 0);
-  return payout - 1;
+  return (payout - 1) * tiers.stakeOf(t);
 }
 // ── Kombi statisztika (külön a singlektől) ────────────────
 function calcComboStats() {
@@ -410,7 +414,7 @@ function calcComboStats() {
   const lost    = c.filter(t => t.result === "lost").length;
   const pend    = c.filter(t => !t.result || t.result === "pending").length;
   const profit  = settled.reduce((s,t) => s + comboProfit(t), 0);
-  const roi     = settled.length ? ((profit/settled.length)*100).toFixed(1) : "–";
+  const roi     = settled.length ? ((profit/stakedSum(settled))*100).toFixed(1) : "–";
   return { total: c.length, won, lost, pend, settled: settled.length,
     profitStr: settled.length ? (profit>=0?"+":"")+profit.toFixed(2) : "–",
     roiStr: roi!=="–" ? (profit>=0?"+":"")+roi+"%" : "–" };
@@ -431,16 +435,11 @@ function buildStatsMsg(title) {
   const profit   = allSettled.reduce((sum, t) => {
     if (t.type === "combo") {
       const p = parseFloat(t.comboPayout);
-      return sum + (isNaN(p) ? (t.result === "won" ? (parseFloat(t.odds)||1)-1 : -1) : p - 1);
+      return sum + (isNaN(p) ? (t.result === "won" ? (parseFloat(t.odds)||1)-1 : -1) : p - 1) * tiers.stakeOf(t);
     }
-    const o = parseFloat(t.odds) || 1;
-    if (t.result === "won")       return sum + (o - 1);
-    if (t.result === "lost")      return sum - 1;
-    if (t.result === "half_won")  return sum + (o - 1) / 2;
-    if (t.result === "half_lost") return sum - 0.5;
-    return sum;
+    return sum + statProfit(t);
   }, 0);
-  const roi       = allSettled.length ? ((profit / allSettled.length) * 100).toFixed(1) : "–";
+  const roi       = allSettled.length ? ((profit / stakedSum(allSettled)) * 100).toFixed(1) : "–";
   const profitStr = allSettled.length ? (profit >= 0 ? "+" : "") + profit.toFixed(2) : "–";
   const roiStr    = roi !== "–" ? (profit >= 0 ? "+" : "") + roi + "%" : "–";
   const pushTotal = push + halfWon + halfLost;
@@ -2178,7 +2177,8 @@ function trialTipStats(u) {
 function overallTipStats() {
   const tips = history.filter(isStatTip);
   const profit = Math.round(tips.reduce((a, t) => a + statProfit(t), 0) * 100) / 100;
-  return { settled: tips.length, profit, roi: tips.length ? Math.round(profit / tips.length * 1000) / 10 : 0 };
+  const staked = stakedSum(tips);
+  return { settled: tips.length, profit, roi: staked ? Math.round(profit / staked * 1000) / 10 : 0 };
 }
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 let _trialMailRunning = false, _trialQueueLogged = false;
@@ -2427,16 +2427,11 @@ app.get("/api/admin/stats", (req, res) => {
   const profit    = allSettled.reduce((sum, t) => {
     if (t.type === "combo") {
       const p = parseFloat(t.comboPayout);
-      return sum + (isNaN(p) ? (t.result === "won" ? (parseFloat(t.odds)||1)-1 : -1) : p - 1);
+      return sum + (isNaN(p) ? (t.result === "won" ? (parseFloat(t.odds)||1)-1 : -1) : p - 1) * tiers.stakeOf(t);
     }
-    const o = parseFloat(t.odds) || 1;
-    if (t.result === "won")       return sum + (o - 1);
-    if (t.result === "lost")      return sum - 1;
-    if (t.result === "half_won")  return sum + (o - 1) / 2;
-    if (t.result === "half_lost") return sum - 0.5;
-    return sum;
+    return sum + statProfit(t);
   }, 0);
-  const roi = allSettled.length ? ((profit / allSettled.length) * 100).toFixed(1) : null;
+  const roi = allSettled.length ? ((profit / stakedSum(allSettled)) * 100).toFixed(1) : null;
 
   // Havi bontás
   const byMonth = {};
@@ -2457,26 +2452,29 @@ app.get("/api/admin/stats", (req, res) => {
   allSettled.forEach(t => {
     const d = tipMonth(t);
     if (!d) return;
-    if (!byMonth[d]) byMonth[d] = { settled: 0, won: 0, lost: 0, profit: 0 };
+    if (!byMonth[d]) byMonth[d] = { settled: 0, won: 0, lost: 0, profit: 0, staked: 0 };
     byMonth[d].settled++;
+    byMonth[d].staked += tiers.stakeOf(t);
     const isCombo = t.type === "combo";
     const cp = isCombo ? parseFloat(t.comboPayout) : NaN;
     const o = parseFloat(t.odds) || 1;
-    if (t.result === "won")       { byMonth[d].won++;  byMonth[d].profit += isCombo && !isNaN(cp) ? cp - 1 : o - 1; }
-    if (t.result === "half_won")  { byMonth[d].won++;  byMonth[d].profit += (o - 1) / 2; }
-    if (t.result === "lost")      { byMonth[d].lost++; byMonth[d].profit -= 1; }
-    if (t.result === "half_lost") { byMonth[d].lost++; byMonth[d].profit -= 0.5; }
+    const k = tiers.stakeOf(t);
+    if (t.result === "won")       { byMonth[d].won++;  byMonth[d].profit += (isCombo && !isNaN(cp) ? cp - 1 : o - 1) * k; }
+    if (t.result === "half_won")  { byMonth[d].won++;  byMonth[d].profit += (o - 1) / 2 * k; }
+    if (t.result === "lost")      { byMonth[d].lost++; byMonth[d].profit -= k; }
+    if (t.result === "half_lost") { byMonth[d].lost++; byMonth[d].profit -= 0.5 * k; }
     // push: settled-be beleszámít, de profit 0 (tét visszajár) → külön ág nem kell
   });
   const monthly = Object.entries(byMonth).sort().map(([month, s]) => ({
     month, settled: s.settled, won: s.won, lost: s.lost,
     profit: parseFloat(s.profit.toFixed(2)),
-    roi: s.settled ? parseFloat(((s.profit/s.settled)*100).toFixed(1)) : 0,
+    roi: s.staked ? parseFloat(((s.profit/s.staked)*100).toFixed(1)) : 0,
     winRate: (s.won+s.lost) ? parseFloat(((s.won/(s.won+s.lost))*100).toFixed(1)) : null
   }));
 
   res.json({ settled: allSettled.length, won, lost, push, halfWon, halfLost,
-             winRate, profit: parseFloat(profit.toFixed(2)), roi, monthly });
+             winRate, profit: parseFloat(profit.toFixed(2)), roi, monthly,
+             byTier: tiers.byTier(history.filter(isStatTip), statUnitProfit) });
 });
 
 // A statisztikába számító tippek – UGYANEZ a szabály fut a statisztika oldalon is (statTip),
@@ -2487,7 +2485,8 @@ const isStatTip = t =>
   (t.type === "combo" || t.type === "free" || /soccer|foci|⚽/i.test((t.sport || "") + " " + (t.sportLabel || "")));
 // Tippenkénti profit – pontosan úgy, mint a statisztika oldalon (tipProfit a statisztika.html-ben),
 // tippenként 2 tizedesre kerekítve, hogy a két kijelzés fillérre egyezzen.
-function statProfit(t) {
+// 1 egység tétre számolt profit
+function statUnitProfit(t) {
   if (t.type === "combo") {
     if (!["won", "lost", "push"].includes(t.result)) return 0;
     const payout = (typeof t.comboPayout === "number" && t.comboPayout > 0)
@@ -2501,6 +2500,10 @@ function statProfit(t) {
   if (t.result === "half_won")  return +((o - 1) / 2).toFixed(2);
   if (t.result === "half_lost") return -0.5;
   return 0;
+}
+// A tipp tényleges profitja egységben (a tétjével szorozva)
+function statProfit(t) {
+  return +(statUnitProfit(t) * tiers.stakeOf(t)).toFixed(2);
 }
 
 // ── Statisztika a statisztika oldal szabályaival (stats-common.js) ──
@@ -2534,14 +2537,7 @@ function statTipDayS(t) {
 const isFreeStatTip = t => t.type === "free" || (t.type === "combo" && !!t.free);
 // Összesítés pontosan úgy, mint a /api/public-stats és a statisztika oldal
 function summarizeTips(H) {
-  const won = H.filter(t => t.result === "won").length, lost = H.filter(t => t.result === "lost").length;
-  const halfWon = H.filter(t => t.result === "half_won").length, halfLost = H.filter(t => t.result === "half_lost").length;
-  const push = H.filter(t => t.result === "push").length, settled = H.length;
-  const decN = won + lost + halfWon + halfLost;
-  const profit = Math.round(H.reduce((a, t) => a + statProfit(t), 0) * 100) / 100;
-  return { settled, won, lost, halfWon, halfLost, push, profit,
-           winRate: decN ? +(((won + halfWon * 0.5) / decN) * 100).toFixed(1) : null,
-           roi: settled ? +((profit / settled) * 100).toFixed(1) : null };
+  return tiers.summarize(H, statUnitProfit);
 }
 // Heti összefoglaló: az előző 7 nap (pl. hétfőn: előző hétfő–vasárnap) MECCSEI, csak publikált,
 // lezárt tippek (isStatTip) – összesen, VIP és Free bontásban. A még nyitott tippek száma külön.
@@ -2552,7 +2548,7 @@ function weeklyStats(now = new Date()) {
   const H = history.filter(t => isStatTip(t) && inWeek(t));
   const open = history.filter(t => isApproved(t) && t.type !== "value" && (!t.result || t.result === "pending") && inWeek(t)).length;
   return { from, to, total: summarizeTips(H), vip: summarizeTips(H.filter(t => !isFreeStatTip(t))),
-           free: summarizeTips(H.filter(isFreeStatTip)), open };
+           free: summarizeTips(H.filter(isFreeStatTip)), byTier: tiers.byTier(H, statUnitProfit), open };
 }
 app.get("/api/admin/weekly-summary", (req, res) => {
   if (!requireAdmin(req, res)) return;
@@ -2570,8 +2566,10 @@ app.get("/api/public-stats", (req, res) => {
   const decN     = won + lost + halfWon + halfLost;
   const winRate  = decN ? (((won + halfWon * 0.5) / decN) * 100).toFixed(1) : null;
   const profit   = H.reduce((sum, t) => sum + statProfit(t), 0);
-  const roi = settled ? ((profit / settled) * 100).toFixed(1) : null;
-  res.json({ settled, won, lost, push, halfWon, halfLost, winRate, profit: parseFloat(profit.toFixed(2)), roi });
+  const staked   = stakedSum(H);
+  const roi = staked ? ((profit / staked) * 100).toFixed(1) : null;
+  res.json({ settled, won, lost, push, halfWon, halfLost, winRate, profit: parseFloat(profit.toFixed(2)), roi,
+             byTier: tiers.byTier(H, statUnitProfit) });
 });
 
 app.post("/api/refresh", async (req, res) => {
@@ -2838,7 +2836,8 @@ app.get("/api/admin/clv", (req, res) => {
   const rows = [];
   let pending = 0, failed = 0, unmatched = 0;
   for (const t of history) {
-    const list = t.type === "combo" ? (t.legs || []).map(l => ({ ...l, src: "Kombi láb" })) : [{ ...t, src: t.type === "free" ? "Free" : "Single" }];
+    const tl = tiers.tierLabel(t).split(" · ")[0];
+    const list = t.type === "combo" ? (t.legs || []).map(l => ({ ...l, src: "Kombi láb", tierLabel: tl })) : [{ ...t, src: t.type === "free" ? "Free" : "Single", tierLabel: tl }];
     for (const r of list) {
       const open = !r.result || r.result === "pending";
       if (r.clv != null) rows.push(r);
@@ -2862,6 +2861,7 @@ app.get("/api/admin/clv", (req, res) => {
   };
   res.json({ total: agg(rows), byMarket: by(r => marketGroup(r.market, r.pick)), bySource: by(r => r.src),
              byOrigin: by(r => clvManual.isManualClv(r) ? "Kézi (a beírt oddshoz mérve)" : "Generátor"),
+             byTier: by(r => r.tierLabel),
              waiting: pending, failed, unmatched });
 });
 
@@ -2905,13 +2905,15 @@ app.post("/api/history", (req, res) => {
     const legs = cleanLegs(b.legs);
     if (!legs || legs.length < 2) return res.status(400).json({ error: "A kombihoz legalább 2 kitöltött láb kell (meccs, tipp, odds)" });
     tip = { ...base, id: `combo-man-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, type: "combo",
-            legN: legs.length, legs, odds: comboOdds(legs), comboPayout: null, note: note || `${legs.length} lábas kötés` };
+            legN: legs.length, legs, odds: comboOdds(legs), comboPayout: null, note: note || `${legs.length} lábas kötés`,
+            ...tiers.tierFields(b.tier, true) };
   } else {
     const match = cleanStr(b.match), pick = cleanStr(b.pick), odds = cleanOdds(b.odds);
     if (!/\svs\.?\s/i.test(match) || !pick || !odds) return res.status(400).json({ error: "Hiányzó adat: mindkét csapat, tipp és 1-nél nagyobb odds kell" });
     tip = { ...base, id: `man-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, type: kind, sport: "soccer",
             sportLabel: cleanStr(b.sportLabel, 60) || "⚽", match, commence: cleanStr(b.commence, 40) || null,
-            market: cleanStr(b.market, 80) || "1X2", pick, odds, live: false, oddsManual: true };
+            market: cleanStr(b.market, 80) || "1X2", pick, odds, live: false, oddsManual: true,
+            ...(kind === "ai" ? tiers.tierFields(b.tier, false) : {}) };
   }
   history = [tip, ...history];
   saveHistory();
@@ -2945,13 +2947,18 @@ app.patch("/api/history/:id/legs/:idx", (req, res) => {
 
 app.patch("/api/history/:id", (req, res) => {
   if (!requireAdmin(req, res)) return;
-  const { result, note, comboPayout, odds, legs, pick, market, match, commence, sportLabel } = req.body;
+  const { result, note, comboPayout, odds, legs, pick, market, match, commence, sportLabel, tier } = req.body;
 
-  // Szerkesztés: indoklás, odds, tipp, piac, meccs (csapatok), kezdés, liga, kombi lábak
-  if ([note, odds, legs, pick, market, match, commence, sportLabel].some(v => v !== undefined)) {
+  // Szerkesztés: indoklás, odds, tipp, piac, meccs (csapatok), kezdés, liga, kombi lábak, tippszint
+  if ([note, odds, legs, pick, market, match, commence, sportLabel, tier].some(v => v !== undefined)) {
     const cur = history.find(t => t.id === req.params.id);
     if (!cur) return res.status(404).json({ error: "Nincs ilyen tipp" });
     const patch = {};
+    if (tier !== undefined && cur.type !== "free") {
+      const combo = cur.type === "combo";
+      if (!tiers.cleanTier(tier, combo)) return res.status(400).json({ error: "Érvénytelen tippszint" });
+      if (tier !== cur.tier) Object.assign(patch, tiers.tierFields(tier, combo));
+    }
     if (note   !== undefined) patch.note   = cleanStr(note, 3000);
     if (odds   !== undefined && cleanOdds(odds)) patch.odds = cleanOdds(odds);
     if (pick   !== undefined) patch.pick   = cleanStr(pick);
@@ -3259,7 +3266,7 @@ app.post("/api/tips/send", async (req, res) => {
     if (singlesToSend.length) {
       lines.push("🎯 <b>SINGLE TIPPEK:</b>");
       singlesToSend.forEach(t => {
-        lines.push(`• <b>${t.match}</b>\n  ${t.pick} @${t.odds} | ${t.sportLabel || "⚽"} 🕐 ${t.commence || "–"}`);
+        lines.push(`• ${tiers.tierLabel(t)}\n  <b>${t.match}</b>\n  ${t.pick} @${t.odds} | ${t.sportLabel || "⚽"} 🕐 ${t.commence || "–"}`);
       });
     }
     if (combosToSend.length) {
@@ -3267,7 +3274,7 @@ app.post("/api/tips/send", async (req, res) => {
         const legs = (c.legs || []).map(l => `  – ${l.sportLabel && l.sportLabel.trim() !== "⚽" ? l.sportLabel + " | " : ""}${l.match} | ${l.market ? l.market + ": " : ""}${l.pick} @${l.odds}`).join("\n");
         const note = String(c.note || "").trim();
         const noteStr = note && !/^\d+\s*lábas kötés$/i.test(note) ? `\n<i>${note.replace(/[&<>]/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[ch]))}</i>` : "";
-        lines.push(`\n🎰 <b>KOMBI</b> (${(c.legs||[]).length} lábas, össz odds: ${c.odds})\n${legs}${noteStr}`);
+        lines.push(`\n<b>${tiers.tierLabel(c)}</b> (${(c.legs||[]).length} lábas, össz odds: ${c.odds})\n${legs}${noteStr}`);
       });
     }
     sendTelegram(lines.join("\n")).catch(e => console.error("Telegram privát hiba:", e.message));

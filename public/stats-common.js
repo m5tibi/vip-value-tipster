@@ -11,8 +11,34 @@ function statTip(t) {
   return t.type === 'combo' || t.type === 'free' || /soccer|foci|⚽/i.test((t.sport || '') + ' ' + (t.sportLabel || ''));
 }
 
-// Tippenkénti profit egységben, 2 tizedesre kerekítve
+// Tippszintek és tétek – UGYANAZ, mint a szerveren (lib/tiers.js)
+var STAT_TIERS = {
+  value:     { label: '💎 Value-tipp',    short: 'VALUE',      stake: 1,    combo: false },
+  extra:     { label: '⭐ Extra tipp',     short: 'EXTRA',      stake: 0.5,  combo: false },
+  kombi:     { label: '🎰 Napi VIP-kombi', short: 'NAPI KOMBI', stake: 0.5,  combo: true  },
+  nagykombi: { label: '🎉 Nagy kombi',     short: 'NAGY KOMBI', stake: 0.25, combo: true  }
+};
+function statIsFree(t) { return t.type === 'free' || (t.type === 'combo' && !!t.free); }
+function statIsCombo(t) { return t.type === 'combo' || (Array.isArray(t.legs) && t.legs.length > 0); }
+function statTierOf(t) {
+  if (statIsFree(t)) return 'free';
+  if (STAT_TIERS[t.tier] && STAT_TIERS[t.tier].combo === statIsCombo(t)) return t.tier;
+  return statIsCombo(t) ? 'kombi' : 'value';
+}
+function statStake(t) {
+  if (statIsFree(t)) return 1;
+  var s = parseFloat(t.stake);
+  if (s > 0) return s;
+  return STAT_TIERS[t.tier] ? STAT_TIERS[t.tier].stake : 1;
+}
+function statStakeLabel(s) { return String(+(+s).toFixed(2)).replace('.', ',') + ' egység'; }
+
+// Tippenkénti profit egységben (a tipp tétjével szorozva), 2 tizedesre kerekítve
 function statProfit(t) {
+  return +(statUnitProfit(t) * statStake(t)).toFixed(2);
+}
+// 1 egység tétre számolt profit
+function statUnitProfit(t) {
   if (t.type === 'combo') {
     if (['won', 'lost', 'push'].indexOf(t.result) === -1) return 0;
     var payout = (typeof t.comboPayout === 'number' && t.comboPayout > 0)
@@ -36,7 +62,8 @@ function statCalc(tips) {
   var decN = won + lost + halfWon + halfLost;
   var winRate = decN ? (((won + halfWon * 0.5) / decN) * 100).toFixed(1) : null;
   var profit = settled.reduce(function (sum, t) { return sum + statProfit(t); }, 0);
-  var roi = settled.length ? ((profit / settled.length) * 100).toFixed(1) : null;
+  var staked = settled.reduce(function (sum, t) { return sum + statStake(t); }, 0);
+  var roi = staked ? ((profit / staked) * 100).toFixed(1) : null;
   return { settled: settled.length, winRate: winRate, profit: parseFloat(profit.toFixed(2)), roi: roi };
 }
 
