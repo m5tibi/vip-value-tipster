@@ -8,14 +8,15 @@ const unit = t => {
   return t.result === "won" ? o - 1 : t.result === "lost" ? -1 : t.result === "half_won" ? (o - 1) / 2 : t.result === "half_lost" ? -0.5 : 0;
 };
 
-test("tét: tárolt érték, szint alapértéke, régi tipp 1, free mindig 1", () => {
+test("tét: tárolt érték, szint alapértéke, régi tipp 1, free a saját tétjével", () => {
   assert.equal(tiers.stakeOf({ type: "ai", tier: "extra", stake: 0.5 }), 0.5);
   assert.equal(tiers.stakeOf({ type: "ai", tier: "extra" }), 0.5);
   assert.equal(tiers.stakeOf({ type: "combo", legs: [{}, {}], tier: "nagykombi" }), 0.25);
   assert.equal(tiers.stakeOf({ type: "ai" }), 1);
   assert.equal(tiers.stakeOf({ type: "combo", legs: [{}, {}] }), 1);       // régi kombi
-  assert.equal(tiers.stakeOf({ type: "free", tier: "extra", stake: 0.5 }), 1);
-  assert.equal(tiers.stakeOf({ type: "combo", legs: [{}, {}], free: true, tier: "kombi", stake: 0.5 }), 1);
+  assert.equal(tiers.stakeOf({ type: "free", tier: "extra", stake: 0.5 }), 0.5);   // Extraból lett free
+  assert.equal(tiers.stakeOf({ type: "combo", legs: [{}, {}], free: true, tier: "kombi", stake: 0.5 }), 0.5);
+  assert.equal(tiers.stakeOf({ type: "free" }), 1);                                // régi free
 });
 
 test("szint: free, régi single = value, régi kombi = kombi, rossz fajtájú szint figyelmen kívül", () => {

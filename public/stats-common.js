@@ -26,9 +26,9 @@ function statTierOf(t) {
   return statIsCombo(t) ? 'kombi' : 'value';
 }
 function statStake(t) {
-  if (statIsFree(t)) return 1;
   var s = parseFloat(t.stake);
-  if (s > 0) return s;
+  if (s > 0) return s;                 // a free tipp is megtartja a szintje tétjét
+  if (statIsFree(t)) return 1;
   return STAT_TIERS[t.tier] ? STAT_TIERS[t.tier].stake : 1;
 }
 function statStakeLabel(s) { return String(+(+s).toFixed(2)).replace('.', ',') + ' egység'; }
