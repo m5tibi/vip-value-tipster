@@ -1832,8 +1832,41 @@ async function sendStats() {
   await handleAdminResp(r, "✅ Statisztika elküldve Telegramon");
 }
 
+// Oldalon belüli megerősítő ablak a böngésző confirm() helyett – az automatizált (AI) kezelés
+// alatt a böngésző saját párbeszédablaka elnyomódik, ez viszont egy sima gomb a lapon.
+function uiConfirm(message, okLabel = "Igen", danger = true) {
+  return new Promise(resolve => {
+    const wrap = document.createElement("div");
+    wrap.id = "ui-confirm";
+    wrap.setAttribute("role", "dialog");
+    wrap.style.cssText = "position:fixed;inset:0;background:rgba(0,0,0,.65);display:flex;align-items:center;justify-content:center;z-index:9999;padding:20px";
+    const box = document.createElement("div");
+    box.style.cssText = "background:#0f1b2d;border:1px solid #263850;border-radius:12px;max-width:420px;width:100%;padding:20px;color:#e0e0e0;font-size:14px;line-height:1.5";
+    const msg = document.createElement("div");
+    msg.style.cssText = "white-space:pre-line;margin-bottom:16px";
+    msg.textContent = message;
+    const row = document.createElement("div");
+    row.style.cssText = "display:flex;gap:10px;justify-content:flex-end";
+    const no = document.createElement("button");
+    no.id = "ui-confirm-no"; no.textContent = "Mégse";
+    no.style.cssText = "cursor:pointer;background:transparent;color:#90a4ae;border:1px solid #37474f;border-radius:8px;padding:8px 16px;font-weight:700";
+    const yes = document.createElement("button");
+    yes.id = "ui-confirm-yes"; yes.textContent = okLabel;
+    yes.style.cssText = `cursor:pointer;background:${danger ? "#c62828" : "#00c853"};color:#fff;border:none;border-radius:8px;padding:8px 16px;font-weight:800`;
+    const done = v => { wrap.remove(); document.removeEventListener("keydown", onKey); resolve(v); };
+    const onKey = e => { if (e.key === "Escape") done(false); if (e.key === "Enter") done(true); };
+    no.onclick = () => done(false);
+    yes.onclick = () => done(true);
+    wrap.onclick = e => { if (e.target === wrap) done(false); };
+    document.addEventListener("keydown", onKey);
+    row.append(no, yes); box.append(msg, row); wrap.append(box);
+    document.body.append(wrap);
+    yes.focus();
+  });
+}
+
 async function clearHistory() {
-  if (!confirm("Biztosan törlöd az összes előzményt? Ez nem visszavonható!")) return;
+  if (!(await uiConfirm("Biztosan törlöd az összes előzményt? Ez nem visszavonható!", "Igen, mindet törlöm"))) return;
   const r = await fetch("/api/history",{method:"DELETE", headers: adminHeaders()});
   if (!(await handleAdminResp(r))) return;
   history=[];
@@ -1842,7 +1875,7 @@ async function clearHistory() {
 }
 
 async function deleteTip(id) {
-  if (!confirm("Biztosan törlöd (elveted) ezt a tippet?\nHa még nyitott, a generátor 7 napig nem adja újra pontosan ugyanezt a tippet.")) return;
+  if (!(await uiConfirm("Biztosan törlöd (elveted) ezt a tippet?\nHa még nyitott, a generátor 7 napig nem adja újra pontosan ugyanezt a tippet.", "🗑️ Törlés"))) return;
   const r = await fetch("/api/history/"+encodeURIComponent(id),{method:"DELETE", headers: adminHeaders()});
   if (!(await handleAdminResp(r))) return;
   await loadTips();
@@ -1855,7 +1888,7 @@ async function makeFree(id, isCombo, approved) {
     ? (approved ? "Ingyenessé teszed ezt a kombit? Már jóvá van hagyva, ezért AZONNAL mindenki látja (előfizetés nélkül is), és a következő küldéskor kimegy a publikus csatornára."
                 : "Ingyenessé teszed ezt a kombit? Jóváhagyás után mindenki látja.")
     : "Free tippé alakítod ezt a tippet? Jóváhagyásig nem lesz publikus.";
-  if (!confirm(q)) return;
+  if (!(await uiConfirm(q, "🆓 Igen", false))) return;
   const r = await fetch(`/api/history/${encodeURIComponent(id)}/make-free`, {
     method: "POST", headers: adminHeaders()
   });
