@@ -6,6 +6,7 @@ const mailer  = require("../mailer");
 const { BASE_URL }     = require("../lib/config");
 const { requireAdmin } = require("../lib/admin");
 const { notifyAdmin, esc, huDate, activeSubscribers } = require("../lib/notify");
+const bonusPromo = require("../lib/promo");
 
 const STRIPE_SECRET  = process.env.STRIPE_SECRET_KEY;
 const STRIPE_WEBHOOK = process.env.STRIPE_WEBHOOK_SECRET;
@@ -54,9 +55,25 @@ async function webhook(req, res) {
       stripeSubscriptionId: s.subscription || null
     });
     if (u) {
-      console.log(`Stripe ✓ előfizetés aktiválva: ${u.email}, lejár: ${paidUntil}`);
+      // Év végi akció: +30 nap ajándék, a Stripe-ban a következő terhelés is 30 nappal később jön
+      let bonusNote = "";
+      const fresh = usersDb.findById(u.id);
+      if (bonusPromo.bonusDue(s, fresh)) {
+        try {
+          const r = await extendOne(fresh, bonusPromo.BONUS.bonusDays);
+          if (r.ok) {
+            paidUntil = r.newEnd;
+            usersDb.update(u.id, { promoBonus: bonusPromo.BONUS.id, promoBonusAt: new Date().toISOString() });
+            bonusNote = `\n🎁 ${bonusPromo.BONUS.name}: +${bonusPromo.BONUS.bonusDays} nap` + (r.stripe ? " (a következő terhelés is kitolva)" : ` – ${esc(r.note || "csak nálunk")}`);
+          } else bonusNote = `\n⚠️ ${bonusPromo.BONUS.name}: a +${bonusPromo.BONUS.bonusDays} nap nem ment rá (${esc(r.error)}) – kézzel pótold!`;
+        } catch (e) {
+          console.error("Akciós bónusz hiba:", e.message);
+          bonusNote = `\n⚠️ ${bonusPromo.BONUS.name}: a bónusz hibára futott (${esc(e.message)}) – kézzel pótold!`;
+        }
+      }
+      console.log(`Stripe ✓ előfizetés aktiválva: ${u.email}, lejár: ${paidUntil}${bonusNote ? " (" + bonusPromo.BONUS.name + ")" : ""}`);
       mailer.sendPlanActivated(u.email, paidUntil).catch(e => console.error("Email hiba:", e.message));
-      notifyAdmin(`🎉 <b>Új előfizető!</b>\n${esc(u.email)}\nLejár: ${huDate(paidUntil)}\nAktív előfizetők: ${activeSubscribers()}`);
+      notifyAdmin(`🎉 <b>Új előfizető!</b>\n${esc(u.email)}\nLejár: ${huDate(paidUntil)}${bonusNote}\nAktív előfizetők: ${activeSubscribers()}`);
     }
     else {
       console.warn(`Stripe: felhasználó nem található – ${s.customer_details?.email}`);
@@ -176,7 +193,13 @@ const router = express.Router();
 
 // Az akció adatai a frontendnek (banner, áthúzott ár, visszaszámláló)
 router.get("/api/promo", (req, res) => {
-  if (!promoActive()) return res.json({ active: false });
+  if (!promoActive()) {
+    if (bonusPromo.bonusActive()) {
+      const B = bonusPromo.BONUS;
+      return res.json({ active: true, kind: "bonus", name: B.name, bonusDays: B.bonusDays, basePrice: PROMO.basePrice, endsAt: B.endsAt });
+    }
+    return res.json({ active: false });
+  }
   const promoPrice = Math.round(PROMO.basePrice * (100 - PROMO.percentOff) / 100 / 10) * 10;
   res.json({ active: true, name: PROMO.name, percentOff: PROMO.percentOff, months: PROMO.months,
              basePrice: PROMO.basePrice, promoPrice, endsAt: PROMO.endsAt });
@@ -199,7 +222,7 @@ router.post("/api/stripe/checkout", auth.requireLogin, async (req, res) => {
       line_items: [{ price: STRIPE_PRICE, quantity: 1 }],
       success_url: `${BASE_URL}/success.html?session_id={CHECKOUT_SESSION_ID}`,
       cancel_url:  `${BASE_URL}/elofizetes.html`,
-      metadata:    { userId: req.user.id },
+      metadata:    { userId: req.user.id, ...(bonusPromo.bonusActive() ? { promo: bonusPromo.BONUS.id } : {}) },
       locale:                   "hu",
       billing_address_collection: "required",
     });
