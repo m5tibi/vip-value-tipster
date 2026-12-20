@@ -1,4 +1,6 @@
-/* Akciós sáv (Black November) – a /api/promo alapján jelenik meg, visszaszámlálóval.
+/* Akciós sáv – a /api/promo alapján jelenik meg, visszaszámlálóval. Két fajta akció van:
+ *  - kind "discount" (Black November): százalékos kedvezmény az első hónapokra, áthúzott árral;
+ *  - kind "bonus" (Év végi akció): 1 hónap áráért 2 hónap – az ár nem változik, csak a szöveg.
  * Beillesztés: <script src="/promo.js" defer></script>. Ha nincs aktív akció, nem csinál semmit.
  * Az előfizetés oldalon (elofizetes.html) az árat is átírja: áthúzott alapár + akciós ár. */
 (function () {
@@ -13,6 +15,9 @@
       sub:   (p) => `Az első ${p.months} hónapban ${fmt(p.promoPrice)} Ft/hó, utána ${fmt(p.basePrice)} Ft/hó – bármikor lemondható.`,
       badge: (p) => `🖤 BLACK NOVEMBER · −${p.percentOff}%`,
       ends:  'Az akció vége:',
+      bBar:   (p) => `🎁 <b>ÉV VÉGI AKCIÓ</b> – fizess elő most, és <b>1 hónap áráért 2 hónap VIP</b>-et kapsz!`,
+      bSub:   (p) => `Most 1 hónap áráért 2 hónap VIP: a második hónap ajándék, a következő terhelés csak 2 hónap múlva jön. Utána ${fmt(p.basePrice)} Ft/hó, bármikor lemondható.`,
+      bBadge: () => `🎁 ÉV VÉGI AKCIÓ · 2 HÓNAP AZ 1 ÁRÁÉRT`,
     },
     en: {
       bar:   (p) => `🖤 <b>BLACK NOVEMBER</b> – first ${p.months} months <b>−${p.percentOff}%</b>: <b>${fmt(p.promoPrice)} HUF/mo</b>`,
@@ -22,8 +27,12 @@
       sub:   (p) => `${fmt(p.promoPrice)} HUF/mo for the first ${p.months} months, then ${fmt(p.basePrice)} HUF/mo – cancel anytime.`,
       badge: (p) => `🖤 BLACK NOVEMBER · −${p.percentOff}%`,
       ends:  'Offer ends:',
+      bBar:   (p) => `🎁 <b>YEAR-END OFFER</b> – subscribe now and get <b>2 months of VIP for the price of 1</b>!`,
+      bSub:   (p) => `2 months of VIP for the price of 1: the second month is free, the next charge comes only after 2 months. Then ${fmt(p.basePrice)} HUF/mo, cancel anytime.`,
+      bBadge: () => `🎁 YEAR-END OFFER · 2 MONTHS FOR 1`,
     },
   };
+  const isBonus = p => p && p.kind === 'bonus';
   const T = () => TXT[lang()] || TXT.hu;
 
   function remaining(endsAt) {
@@ -56,7 +65,7 @@
     const bar = document.createElement('div');
     bar.id = 'promo-bar';
     const onPricing = /elofizetes\.html$/.test(location.pathname);
-    bar.innerHTML = `<span>${T().bar(p)}</span><span class="pb-time"></span>` +
+    bar.innerHTML = `<span>${isBonus(p) ? T().bBar(p) : T().bar(p)}</span><span class="pb-time"></span>` +
       (onPricing ? '' : `<a href="/elofizetes.html">${T().cta}</a>`);
     // Ha az oldal navigációja fix/ragadós, a sáv a képernyő aljára kerül (különben a nav eltakarná)
     const nav = document.querySelector('nav');
@@ -80,16 +89,18 @@
     const amount = document.querySelector('.plan-price .amount');
     if (!amount || amount.dataset.promo) return;
     amount.dataset.promo = '1';
-    const old = document.createElement('span');
-    old.className = 'promo-old'; old.textContent = fmt(p.basePrice);
-    amount.parentNode.insertBefore(old, amount);
-    amount.textContent = fmt(p.promoPrice);
+    if (!isBonus(p)) {
+      const old = document.createElement('span');
+      old.className = 'promo-old'; old.textContent = fmt(p.basePrice);
+      amount.parentNode.insertBefore(old, amount);
+      amount.textContent = fmt(p.promoPrice);
+    }
     const sub = document.querySelector('.plan-sub');
-    if (sub) { sub.removeAttribute('data-i18n'); sub.textContent = T().sub(p); }
+    if (sub) { sub.removeAttribute('data-i18n'); sub.textContent = isBonus(p) ? T().bSub(p) : T().sub(p); }
     const card = document.querySelector('.plan-card');
     if (card) {
       const badge = document.createElement('div');
-      badge.className = 'promo-badge'; badge.textContent = T().badge(p);
+      badge.className = 'promo-badge'; badge.textContent = isBonus(p) ? T().bBadge(p) : T().badge(p);
       card.insertBefore(badge, card.firstChild);
     }
     const subLine = document.querySelector('.pricing-wrap .sub');
