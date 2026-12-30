@@ -2337,25 +2337,18 @@ setInterval(async () => {
           const push     = tips.filter(t => t.result === "push").length;
           const decN     = won + lost + halfWon + halfLost;   // push nélkül
           const wr       = decN ? (((won + halfWon * 0.5) / decN) * 100).toFixed(2) : "–";
-          const profit   = tips.reduce((s, t) => {
-            if (t.type === "combo") {
-              const p = parseFloat(t.comboPayout);
-              return s + (isNaN(p) ? (t.result === "won" ? (parseFloat(t.odds)||1)-1 : -1) : p-1);
-            }
-            const o = parseFloat(t.odds) || 1;
-            if (t.result === "won")       return s + (o - 1);
-            if (t.result === "lost")      return s - 1;
-            if (t.result === "half_won")  return s + (o - 1) / 2;
-            if (t.result === "half_lost") return s - 0.5;
-            return s;
-          }, 0);
-          const roi = decN ? ((profit / decN) * 100).toFixed(2) : "–";
-          return { settled, won: won + halfWon, lost: lost + halfLost, push, decN, profit, wr, roi };
+          // Téttel súlyozva (Value 1, Extra 0,5, napi kombi 0,5, nagy kombi 0,25 egység),
+          // ugyanúgy, mint a statisztika oldalon: ROI = profit / összes tét.
+          const profit   = Math.round(tips.reduce((s, t) => s + statUnitProfit(t) * tiers.stakeOf(t), 0) * 100) / 100;
+          const staked   = Math.round(stakedSum(tips) * 100) / 100;
+          const roi = staked ? ((profit / staked) * 100).toFixed(2) : "–";
+          return { settled, won: won + halfWon, lost: lost + halfLost, push, decN, profit, staked, wr, roi };
         }
         const all  = dayStats(yestSettled);
         const vip  = dayStats(yestSettled.filter(t => t.type !== "free" && !t.free));
         const free = dayStats(yestSettled.filter(t => t.type === "free" || t.free));
         const sign = v => (v >= 0 ? "+" : "") + v.toFixed(2);
+        const fmtU = v => String(+v.toFixed(2)).replace(".", ",");
         const dateHU = yest.toLocaleDateString("hu-HU", { timeZone: "Europe/Budapest",
           year: "numeric", month: "2-digit", day: "2-digit" });
         const pushLine = all.push ? `- Visszajár: ${all.push} db\n` : "";
@@ -2365,8 +2358,9 @@ setInterval(async () => {
           `- Nyertes: ${all.won} db\n`+
           pushLine+
           `- Találati: ${all.wr}%${all.push ? ` (push nélkül: ${all.won}/${all.decN})` : ""}\n`+
+          `- Tét: ${fmtU(all.staked)} egység\n`+
           `- Profit: ${sign(all.profit)} egység\n`+
-          `- ROI: ${sign(parseFloat(all.roi))}%\n\n`+
+          `- ROI: ${all.roi === "–" ? "–" : sign(parseFloat(all.roi)) + "%"}\n\n`+
           (vip.settled  ? `📝 <b>VIP:</b> ${vip.settled} lezárt, ${vip.won} nyert${vip.push ? `, ${vip.push} visszajár` : ""}, Profit: ${sign(vip.profit)}\n` : "")+
           (free.settled ? `🆓 <b>Free:</b> ${free.settled} lezárt, ${free.won} nyert${free.push ? `, ${free.push} visszajár` : ""}, Profit: ${sign(free.profit)}\n` : "")+
           `\n🌐 www.90perc.hu`;
