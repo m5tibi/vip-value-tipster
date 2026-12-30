@@ -20,6 +20,7 @@ const app = express();
 
 const security  = require("./lib/security");
 const { requireAdmin, isAdminReq } = require("./lib/admin");
+const backup = require("./lib/backup");
 const stripeRoutes = require("./routes/stripe");
 
 // Stripe webhook – express.raw a globális json middleware ELŐTT kell legyen!
@@ -2260,7 +2261,7 @@ setTimeout(processTrialMail, 60 * 1000);
 
 // ── Napnyitó: 00:03 automatikus eredmény-ellenőrzés, 00:05 napi statisztika Telegramra
 //    (magyar idő). Tipptartalom NEM megy ki automatikusan – az csak jóváhagyás után, kézzel. ──
-let _lastCheckDay = "", _lastStatsDay = "", _lastWeeklyDay = "";
+let _lastCheckDay = "", _lastStatsDay = "", _lastWeeklyDay = "", _lastBackupDay = "";
 setInterval(async () => {
   const { hour, minute } = getHungarianTime();
   const dayKey = todayHU();                       // naponta egyszer, dupla lefutás ellen
@@ -2278,6 +2279,16 @@ setInterval(async () => {
         mailer.sendWeeklySummary(u.email, stats).catch(e => console.error(`Heti email hiba (${u.email}):`, e.message));
       }
     }
+  }
+  // 03:30 – napi mentés a Supabase Storage-ba (lib/backup.js); hibánál admin Telegram-értesítés
+  if (hour === 3 && minute === 30 && _lastBackupDay !== dayKey && backup.configured()) {
+    _lastBackupDay = dayKey;
+    backup.runBackup()
+      .then(r => console.log(`Supabase mentés kész: ${r.name} (${r.files} fájl, ${(r.bytes / 1024).toFixed(0)} KB${r.pruned ? `, ${r.pruned} régi törölve` : ""})`))
+      .catch(e => {
+        console.error("Supabase mentés hiba:", e.message);
+        require("./lib/notify").notifyAdmin(`⚠️ <b>A napi Supabase mentés nem sikerült</b>\n${require("./lib/notify").esc(e.message)}`);
+      });
   }
   if (hour === 4 && minute === 30 && _lastCheckDay !== dayKey) {
     _lastCheckDay = dayKey;
@@ -2371,6 +2382,25 @@ setInterval(async () => {
     }
   }
 }, 60000);
+
+// ── Mentés (Supabase Storage) – admin ─────────────────────
+app.get("/api/admin/backup", async (req, res) => {
+  if (!requireAdmin(req, res)) return;
+  let list = [], listError = null;
+  try { list = await backup.listBackups(); } catch (e) { listError = e.message; }
+  res.json({ ...backup.status(), list, listError });
+});
+app.post("/api/admin/backup", async (req, res) => {
+  if (!requireAdmin(req, res)) return;
+  try {
+    const r = await backup.runBackup();
+    console.log(`Supabase mentés (kézi) kész: ${r.name} (${r.files} fájl, ${(r.bytes / 1024).toFixed(0)} KB)`);
+    res.json(r);
+  } catch (e) {
+    console.error("Supabase mentés (kézi) hiba:", e.message);
+    res.status(500).json({ error: e.message });
+  }
+});
 
 // ── API végpontok ─────────────────────────────────────────
 // ÉLŐ TIPPEK – ez a termék: belépés (és fizetős módban aktív előfizetés) kell hozzá.

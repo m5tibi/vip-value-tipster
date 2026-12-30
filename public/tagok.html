@@ -117,6 +117,7 @@ nav{background:var(--surf);border-bottom:1px solid var(--border);padding:12px 16
   <div class="nav-actions">
     <button class="btn btn-ghost btn-sm" onclick="trialCampaign()" title="Egyszeri VIP próbaidő-ajánlat e-mailben a nem előfizető tagoknak">🎁 Próbaidő-kampány</button>
     <button class="btn btn-ghost btn-sm" onclick="openExtModal(null)" title="Minden aktív előfizető lejáratának meghosszabbítása (pl. tippmentes napok kompenzálása)">📅 +nap előfizetőknek</button>
+    <button class="btn btn-ghost btn-sm" onclick="backupNow()" title="Az összes adat (tippek, tagok, próbaidők…) mentése most a Supabase-be. Automatikusan is fut minden nap 03:30-kor.">💾 Mentés</button>
     <button class="btn btn-ghost btn-sm" onclick="syncStripe()">🔄 Stripe</button>
     <button class="btn btn-primary btn-sm" onclick="loadMembers()">↺ Frissít</button>
   </div>
@@ -271,6 +272,24 @@ async function loadAnalyzerUsage() {
         </div>`).join('');
   } catch (e) {
     el.textContent = 'Nem sikerült betölteni: ' + e.message;
+  }
+}
+
+async function backupNow() {
+  showStatus('💾 Mentés folyamatban…');
+  try {
+    const r = await fetch('/api/admin/backup', { method: 'POST', credentials: 'same-origin' });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(d.error || ('HTTP ' + r.status));
+    let info = '';
+    try {
+      const s = await (await fetch('/api/admin/backup', { credentials: 'same-origin' })).json();
+      if (s.list && s.list.length) info = `\nA tárolóban ${s.list.length} napi mentés van (${s.bucket}, ${s.keepDays} napig őrizzük).`;
+    } catch (e) {}
+    showStatus(`✅ Mentés kész: ${d.name} – ${d.files} fájl, ${(d.bytes / 1024).toFixed(0)} KB` +
+      (d.skipped && d.skipped.length ? `\nKihagyva (túl nagy): ${d.skipped.join(', ')}` : '') + info);
+  } catch (e) {
+    showStatus('❌ A mentés nem sikerült: ' + e.message, true);
   }
 }
 
