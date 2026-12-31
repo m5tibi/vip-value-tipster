@@ -2576,7 +2576,8 @@ function buliResultMsg(list, dayStr) {
   const fmt = v => (v >= 0 ? "+" : "") + v.toFixed(2).replace(".", ",");
   const lines = list.map(c => {
     const early = c.result === "won" && (c.legs || []).some(l => l.earlyPayout && l.result === "won") ? " ⚡" : "";
-    return `${icon(c.result)} ${(c.legs || []).length} lábas @${String(c.odds).replace(".", ",")}${early} → ${fmt(statProfit(c))} egység`;
+    const n = (c.legs || []).length;
+    return `${icon(c.result)} ${n === 1 ? "single" : `${n} lábas`} @${String(c.odds).replace(".", ",")}${early} → ${fmt(statProfit(c))} egység`;
   });
   const day = tiers.summarize(list, statUnitProfit), all = buliSummary();
   return `🎉 <b>Buli szelvények – ${dayStr}</b>\n<i>Csak az izgalom kedvéért, nem számít bele a statisztikába.</i>\n\n` +
@@ -2962,11 +2963,13 @@ app.post("/api/history", (req, res) => {
   let tip;
   if (kind === "combo") {
     const legs = cleanLegs(b.legs);
-    if (!legs || legs.length < 2) return res.status(400).json({ error: "A kombihoz legalább 2 kitöltött láb kell (meccs, tipp, odds)" });
+    // A 🎉 buli szelvény lehet egyetlen nagy oddsú tipp is (pl. 5,5 gól felett), a többi kombi legalább 2 lábas
+    const minLegs = b.tier === "buli" ? 1 : 2;
+    if (!legs || legs.length < minLegs) return res.status(400).json({ error: minLegs === 1 ? "A buli szelvényhez legalább 1 kitöltött láb kell (meccs, tipp, odds)" : "A kombihoz legalább 2 kitöltött láb kell (meccs, tipp, odds)" });
     const dup = comboDuplicates(legs);
     if (dup.length) return res.status(409).json({ error: `Ismétlődő láb: ${dup.join("; ")}`, duplicates: dup });
     tip = { ...base, id: `combo-man-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, type: "combo",
-            legN: legs.length, legs, odds: comboOdds(legs), comboPayout: null, note: note || `${legs.length} lábas kötés`,
+            legN: legs.length, legs, odds: comboOdds(legs), comboPayout: null, note: note || (legs.length === 1 ? "single" : `${legs.length} lábas kötés`),
             ...tiers.tierFields(b.tier, true) };
   } else {
     const match = cleanStr(b.match), pick = cleanStr(b.pick), odds = cleanOdds(b.odds);
