@@ -424,7 +424,7 @@ function calcComboStats() {
 function buildStatsMsg(title) {
   // Ugyanaz a számítás mint az /api/admin/stats endpointban → track record oldallal konzisztens
   const SETTLED_RES = ["won", "lost", "push", "half_won", "half_lost"];
-  const allSettled = [...history, ...comboTips].filter(t => isApproved(t) && SETTLED_RES.includes(t.result) && !tiers.isBuli(t));
+  const allSettled = uniqById([...history, ...comboTips]).filter(t => isApproved(t) && SETTLED_RES.includes(t.result) && !tiers.isBuli(t));
   const won      = allSettled.filter(t => t.result === "won").length;
   const lost     = allSettled.filter(t => t.result === "lost").length;
   const halfWon  = allSettled.filter(t => t.result === "half_won").length;
@@ -2444,7 +2444,7 @@ app.get("/api/status", (req, res) => {
 app.get("/api/admin/stats", (req, res) => {
   if (!requireAdmin(req, res)) return;
   const SETTLED = ["won","lost","push","half_won","half_lost"];
-  const allSettled = [...history, ...comboTips].filter(t => isApproved(t) && SETTLED.includes(t.result) && !tiers.isBuli(t));
+  const allSettled = uniqById([...history, ...comboTips]).filter(t => isApproved(t) && SETTLED.includes(t.result) && !tiers.isBuli(t));
   const won       = allSettled.filter(t => t.result === "won").length;
   const lost      = allSettled.filter(t => t.result === "lost").length;
   const halfWon   = allSettled.filter(t => t.result === "half_won").length;
@@ -2642,6 +2642,9 @@ const cleanOdds = v => { const n = parseFloat(String(v == null ? "" : v).replace
 // Kombi lábak tisztítása. A régi lábak közül az azonos meccsű láb eredményét és liga-kulcsát
 // megtartjuk; kicserélt (más meccsű) lábnál ezek törlődnek, hogy az elszámolás újra keressen.
 const comboLib = require("./lib/combos");
+// A comboTips a history-ban is benne lévő kombik másolata: eredmény után egy ideig mindkettőben ott van,
+// ezért id szerint egyszer számoljuk (különben a lezárt kombi kétszer kerülne az admin statisztikába).
+function uniqById(list) { const seen = new Set(); return list.filter(t => !seen.has(t.id) && seen.add(t.id)); }
 function comboDuplicates(legs, exceptId = null) {
   const open = history.filter(t => t.type === "combo" && t.id !== exceptId && (!t.result || t.result === "pending"));
   return comboLib.findDuplicates(legs, open, c => tiers.tierLabel(c).split(" · ")[0]);
