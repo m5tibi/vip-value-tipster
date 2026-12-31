@@ -398,7 +398,8 @@ function renderTable(tips) {
     const plClass = pl > 0 ? 'pos' : pl < 0 ? 'neg' : 'zero';
     const plText  = t.result === 'pending' ? '–' : (pl >= 0 ? '+' : '') + pl.toFixed(2);
     const rc      = RC[t.result] || 'pending';
-    const rText   = rl[t.result] || '–';
+    const early   = t.result === 'won' && (t.earlyPayout || (t.legs || []).some(l => l.earlyPayout && l.result === 'won'));
+    const rText   = (rl[t.result] || '–') + (early ? ` <span title="${window.t?.('stat.early_title') || 'Korai kifizetés: a fogadóiroda nyertesként fizette ki (pl. 2 gólos előnynél), bár a végeredmény nem lett nyerő.'}">⚡</span>` : '');
     return `<tr>
       <td class="td-date">${formatDate(t.commence || t.addedAt)}</td>
       <td class="td-match"><span class="td-match-mobile-date">${formatDate(t.commence || t.addedAt)}</span>${t.type==='combo'

@@ -271,7 +271,7 @@ button.lang-toggle{background:transparent;border:1px solid #1e3a2f;border-radius
 <div class="gl-item"><b>Ázsiai hendikep (negyedes vonal)</b>A „-0,25”, „-0,75” vonalnál a tét fele-fele két szomszédos vonalra megy. Pl. „-0,75” és 1 gólos győzelem: az egyik fele nyer, a másik visszajár → <b>fél nyert</b>.</div>
 <div class="gl-item"><b>Kombi (kötés)</b>Több tipp egy szelvényen. Az oddsok összeszorzódnak (pl. 1,40 × 1,50 = 2,10), de csak akkor nyer, ha <b>minden láb</b> bejön.</div>
 <div class="gl-item"><b>Single / Free tipp</b>A single egyetlen fogadás egy meccsre. A free tipp ingyenes, mindenki számára látható tipp – a többi az előfizetőké.</div>
-<div class="gl-item"><b>Eredmények</b>✅ Nyert · ❌ Veszett · ↩️ Visszajár (a tét visszajár) · ½✅ Fél nyert · ½❌ Fél veszett (ázsiai vonalaknál).</div>
+<div class="gl-item"><b>Eredmények</b>✅ Nyert · ❌ Veszett · ↩️ Visszajár (a tét visszajár) · ½✅ Fél nyert · ½❌ Fél veszett (ázsiai vonalaknál).</div><div class="gl-item"><b>⚡ Korai kifizetés</b>Egyes fogadóirodák a meccs végeredményére szóló fogadást előre nyertesként fizetik ki, ha a választott csapat 2 gólos előnybe kerül. Ha egy tippünk így kifizetett, nyertesként számoljuk el teljes oddsszal, és ⚡ jel mutatja – akkor is, ha a végeredmény végül nem lett nyerő.</div>
 <div class="gl-item"><b>Rendes játékidő</b>A tippek a rendes játékidő (90 perc + a játékvezető által hozzáadott ráadásidő) eredményére vonatkoznak; a kupameccsek 2×15 perces hosszabbítása és a tizenegyespárbaj nem számít.</div>
 <div class="gl-item"><b>Egység, profit, ROI</b>A statisztika a tipp szintjéhez tartozó tétet számolja: 💎 Value-tipp 1 egység, ⭐ Extra tipp 0,5 egység, 🎰 Napi VIP-kombi 0,5 egység, 🎉 Nagy kombi 0,25 egység (a free tipp 1 egység, ha VIP-szintből lett free, annak a tétje). Nyerésnél a tét × (odds − 1) a profit, vesztésnél a tét veszik el. A ROI a profit és az összes tét aránya.</div>
 </div>
@@ -666,9 +666,13 @@ function switchTab(t) {
 
 function valueBg(v) { return v>=15?"#00e676":v>=8?"#69f0ae":"#b9f6ca"; }
 
-function resBadge(r) {
+const EARLY_TITLE = "Korai kifizetés: a fogadóiroda nyertesként fizette ki a tippet (pl. 2 gólos előnynél), bár a végeredmény nem lett nyerő.";
+const earlyBadge = () => ` <span class="bdg" title="${EARLY_TITLE}" style="background:#3e2f00;color:#ffd54f">⚡ korai kifizetés</span>`;
+// t: a tipp (vagy kombi) – korai kifizetésnél jelvény (kombinál, ha bármelyik láb így nyert)
+function resBadge(r, t) {
+  const early = r === "won" && t && (t.earlyPayout || (Array.isArray(t.legs) && t.legs.some(l => l.earlyPayout && l.result === "won")));
   if (!r||r==="pending") return `<span class="bdg bdg-pend">⏳ Folyamatban</span>`;
-  if (r==="won")       return `<span class="bdg bdg-won">✅ Nyert</span>`;
+  if (r==="won")       return `<span class="bdg bdg-won">✅ Nyert</span>${early ? earlyBadge() : ""}`;
   if (r==="half_won")  return `<span class="bdg" style="background:#1b5e20;color:#a5d6a7">½✅ Fél nyert</span>`;
   if (r==="push")      return `<span class="bdg bdg-push">↩️ Visszajár</span>`;
   if (r==="half_lost") return `<span class="bdg" style="background:#4e342e;color:#ffab91">½❌ Fél veszt</span>`;
@@ -685,12 +689,14 @@ function actionBtns(t) {
   const pb = `<button class="btn-push" onclick="setResult('${t.id}','half_won')">½✅</button>
      <button class="btn-push" onclick="setResult('${t.id}','push')">↩️</button>
      <button class="btn-push" onclick="setResult('${t.id}','half_lost')">½❌</button>`;
-  const allBtns = `<button class="btn-won" onclick="setResult('${t.id}','won')">✅</button>
+  const early = `<button class="btn-won" title="${EARLY_TITLE}" onclick="setResult('${t.id}','won',true)">⚡</button>`;
+  const allBtns = `<button class="btn-won" onclick="setResult('${t.id}','won')">✅</button>${early}
      <button class="btn-lost" onclick="setResult('${t.id}','lost')">❌</button>${pb}`;
   if (!t.result || t.result === "pending") {
     // Még nem értékelt: teljes szöveges gombok
     const pbFull = needsPush(t.market) ? pb : "";
     return `<button class="btn-won" onclick="setResult('${t.id}','won')">✅ Nyert</button>
+            <button class="btn-won" title="${EARLY_TITLE}" onclick="setResult('${t.id}','won',true)">⚡ Korai kifizetés</button>
             <button class="btn-lost" onclick="setResult('${t.id}','lost')">❌ Vesztett</button>${pbFull}`;
   }
   // Már ki van értékelve: kompakt javítás gombok
@@ -830,7 +836,7 @@ function aiTipHTML(t, showResult) {
     <div style="margin-bottom:6px"><span class="tip-market">${t.market}</span><span class="tip-pick">${t.pick}</span></div>
     <div class="tip-odds-row"><span>Odds: <b style="color:#b39ddb">${t.odds}</b></span></div>
     <div class="tip-note">💡 ${noteHTML(t.note)}</div>
-    ${showResult?`<div class="tip-actions">${resBadge(t.result)}${actionBtns(t)}</div>`:""}
+    ${showResult?`<div class="tip-actions">${resBadge(t.result, t)}${actionBtns(t)}</div>`:""}
     ${adminTipControls(t)}
   </div>`;
 }
@@ -840,7 +846,7 @@ function comboCardHTML(c, showResult) {
   // Lábanként ugyanazok az adatok, mint a single tippeknél: bajnokság, meccs, kezdés, piac + tipp, odds
   const legs = (c.legs||[]).map((l, i) => {
     const league = l.sportLabel && l.sportLabel.trim() !== "⚽" ? l.sportLabel : "";
-    const icon = showResult ? ((l.manualNeeded && !l.result ? "✋" : legIcon(l.result||"pending")) + " ") : "";
+    const icon = showResult ? ((l.manualNeeded && !l.result ? "✋" : legIcon(l.result||"pending")) + (l.result === "won" && l.earlyPayout ? `<span title="${EARLY_TITLE}">⚡</span>` : "") + " ") : "";
     return `<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid #16223d">
        <div style="min-width:0">
          ${league ? `<div style="font-size:11px;color:#b39ddb;margin-bottom:2px">${league}</div>` : ""}
@@ -869,7 +875,7 @@ function comboCardHTML(c, showResult) {
     <div style="margin:6px 0">${legs}</div>
     ${comboNoteHTML(c)}
     ${payoutLine}
-    ${showResult?`<div class="tip-actions">${resBadge(c.result)}</div>`:""}
+    ${showResult?`<div class="tip-actions">${resBadge(c.result, c)}</div>`:""}
     ${adminTipControls(c)}
     ${isAdmin() ? comboResultBtns(c) : ""}
   </div>`;
@@ -900,10 +906,10 @@ function comboNoteHTML(c) {
 }
 
 // Admin: egy kombi láb eredményének kézi beállítása (a kombi eredményét a szerver újraszámolja)
-const LEG_RESULTS = [["pending", "⏳ Nyitott"], ["won", "✅ Nyert"], ["lost", "❌ Vesztett"], ["push", "↩️ Visszajár"],
+const LEG_RESULTS = [["pending", "⏳ Nyitott"], ["won", "✅ Nyert"], ["won_early", "⚡ Nyert (korai kifizetés)"], ["lost", "❌ Vesztett"], ["push", "↩️ Visszajár"],
                      ["half_won", "½✅ Fél nyert"], ["half_lost", "½❌ Fél vesztett"]];
 function legResultSelect(comboId, idx, leg) {
-  const cur = leg.result || "pending";
+  const cur = leg.result === "won" && leg.earlyPayout ? "won_early" : (leg.result || "pending");
   const opts = LEG_RESULTS.map(([v, t]) => `<option value="${v}"${v === cur ? " selected" : ""}>${t}</option>`).join("");
   return `<select title="Láb eredménye${leg.manual ? " (kézzel beállítva)" : ""}" onchange="setLegResult('${comboId}',${idx},this.value)"
     style="background:#0d1626;color:#cfd8dc;border:1px solid ${leg.manual ? "#f59e0b" : "#37474f"};border-radius:5px;font-size:11px;padding:2px 4px">${opts}</select>`;
@@ -912,7 +918,7 @@ async function setLegResult(id, idx, result) {
   const r = await fetch(`/api/history/${id}/legs/${idx}`, {
     method: "PATCH",
     headers: { "Content-Type": "application/json", ...adminHeaders() },
-    body: JSON.stringify({ result })
+    body: JSON.stringify(result === "won_early" ? { result: "won", earlyPayout: true } : { result })
   });
   const d = await r.json().catch(() => ({}));
   if (r.ok) {
@@ -1403,7 +1409,7 @@ function renderFreeTipCard(t) {
     ${isAdmin() ? adminFreeBtns(t) : ''}
     ${t.result && t.result !== 'pending' ? `
     <div style="margin-top:10px;padding-top:10px;border-top:1px solid #1e3a2f;display:flex;align-items:center;gap:10px">
-      ${resBadge(t.result)}
+      ${resBadge(t.result, t)}
       <span style="color:${tipProfit(t)>=0?'#69f0ae':'#ef9a9a'};font-weight:700;font-size:13px">${tipProfit(t)>=0?'+':''}${tipProfit(t).toFixed(2)} egység</span>
     </div>` : ''}
   </div>`;
@@ -1551,6 +1557,7 @@ function adminFreeBtns(t) {
   var resBtn = '';
   if (isPending) {
     resBtn = '<button class="btn-push" style="font-size:11px;padding:4px 10px;background:#1a3a1a;color:#69f0ae" data-fid="' + id + '" data-r="won" onclick="setFreeResult2(event)">Nyert</button>'
+           + '<button class="btn-push" style="font-size:11px;padding:4px 10px;background:#3e2f00;color:#ffd54f" data-fid="' + id + '" data-r="won_early" title="' + EARLY_TITLE + '" onclick="setFreeResult2(event)">⚡ Korai kifizetés</button>'
            + '<button class="btn-push" style="font-size:11px;padding:4px 10px;background:#3a1a1a;color:#ef9a9a" data-fid="' + id + '" data-r="lost" onclick="setFreeResult2(event)">Veszitett</button>'
            + '<button class="btn-push" style="font-size:11px;padding:4px 10px" data-fid="' + id + '" data-r="push" onclick="setFreeResult2(event)">Visszajar</button>';
   } else {
@@ -1566,7 +1573,7 @@ async function setFreeResult(id, result) {
   const r = await fetch(`/api/free-tips/${id}/result`, {
     method: 'PATCH',
     headers: { ...adminHeaders(), 'Content-Type': 'application/json' },
-    body: JSON.stringify({ result })
+    body: JSON.stringify(result === "won_early" ? { result: "won", earlyPayout: true } : { result })
   });
   if (!(await handleAdminResp(r))) return;
   await loadTips();
@@ -1813,8 +1820,8 @@ async function saveTipEditor() {
   await loadHistory(); await loadTips();
 }
 
-async function setResult(id, result) {
-  const r = await fetch(`/api/history/${id}`,{method:"PATCH",headers:adminHeaders(true),body:JSON.stringify({result})});
+async function setResult(id, result, earlyPayout) {
+  const r = await fetch(`/api/history/${id}`,{method:"PATCH",headers:adminHeaders(true),body:JSON.stringify({result, earlyPayout: !!earlyPayout})});
   if (!(await handleAdminResp(r))) return;
   await loadHistory();
 }

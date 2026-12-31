@@ -2977,19 +2977,20 @@ app.patch("/api/history/:id/legs/:idx", (req, res) => {
   const cur = history.find(t => t.id === req.params.id);
   const idx = parseInt(req.params.idx, 10);
   if (!cur || cur.type !== "combo" || !(cur.legs || [])[idx]) return res.status(404).json({ error: "Nincs ilyen kombi láb" });
-  const { result } = req.body || {};
+  const { result, earlyPayout } = req.body || {};
   if (!["won", "lost", "push", "half_won", "half_lost", "pending"].includes(result))
     return res.status(400).json({ error: "Érvénytelen eredmény" });
+  // earlyPayout: a fogadóiroda korai kifizetése (pl. 2 gólos előny) miatt nyertes, bár a végeredmény nem az
   const legs = cur.legs.map((l, i) => i !== idx ? l : result === "pending"
-    ? { ...l, result: null, manual: false, manualNeeded: false }
-    : { ...l, result, manual: true, manualNeeded: false });
+    ? { ...l, result: null, manual: false, manualNeeded: false, earlyPayout: false }
+    : { ...l, result, manual: true, manualNeeded: false, earlyPayout: result === "won" && !!earlyPayout });
   const out = comboOutcome(legs);
   const patch = { legs, ...out, settledAt: out.result === "pending" ? null : (cur.settledAt || nowHu()) };
   const upd = t => t.id === cur.id ? { ...t, ...patch } : t;
   history = history.map(upd); latestTips = latestTips.map(upd);
   refreshTipLists();
   saveHistory();
-  console.log(`Kézi láb eredmény: ${cur.id} #${idx + 1} ${legs[idx].match} → ${result} · kombi: ${out.result}${out.comboPayout != null ? ` (x${out.comboPayout})` : ""}`);
+  console.log(`Kézi láb eredmény: ${cur.id} #${idx + 1} ${legs[idx].match} → ${result}${legs[idx].earlyPayout ? " (korai kifizetés)" : ""} · kombi: ${out.result}${out.comboPayout != null ? ` (x${out.comboPayout})` : ""}`);
   res.json({ ok: true, result: out.result, comboPayout: out.comboPayout });
 });
 
@@ -3046,6 +3047,8 @@ app.patch("/api/history/:id", (req, res) => {
   if (!validResults.includes(result)) return res.status(400).json({ error: "Érvénytelen eredmény" });
   const patch = { result, manual: true };
   const cur = history.find(t => t.id === req.params.id);
+  // Korai kifizetés (pl. 2 gólos előny): nyertesnek számít teljes oddsszal, jelvénnyel. Kombinál lábanként jelöljük.
+  if (cur && cur.type !== "combo") patch.earlyPayout = result === "won" && !!req.body.earlyPayout;
   if (cur && cur.type === "combo") {
     if (result === "won") {
       // Nyertes kombiban minden láb nyert vagy visszajárt → a vesztesnek / nyitottnak jelölt lábak nyertek
@@ -3221,10 +3224,11 @@ app.post("/api/history/:id/make-vip", (req, res) => {
 app.patch("/api/free-tips/:id/result", (req, res) => {
   if (!requireAdmin(req, res)) return;
   const id = req.params.id;
-  const { result } = req.body || {};
+  const { result, earlyPayout } = req.body || {};
   const VALID = ["won","lost","push","half_won","half_lost","pending"];
   if (!VALID.includes(result)) return res.status(400).json({ ok: false, error: "Érvénytelen eredmény" });
-  const patch = { result, manual: true, settledAt: result !== "pending" ? nowHu() : undefined };
+  const patch = { result, manual: true, earlyPayout: result === "won" && !!earlyPayout,
+                  settledAt: result !== "pending" ? nowHu() : undefined };
   history  = history.map(t => t.id === id ? { ...t, ...patch } : t);
   freeTips = history.filter(t => t.type === "free" && (!t.result || t.result === "pending"));
   saveHistory();
