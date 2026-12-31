@@ -405,7 +405,7 @@ function renderBuliSection(hist) {
     const pl = statProfit(t);
     const early = t.result === 'won' && (t.legs || []).some(l => l.earlyPayout && l.result === 'won') ? ' ⚡' : '';
     return `<tr><td class="td-date">${formatDate(statTipDay(t))}</td>
-      <td class="td-match">🎉 ${(t.legs || []).length} láb<br/><span style="font-size:11px;color:var(--muted)">${(t.legs || []).map(l => l.pick).join(' + ')}</span></td>
+      <td class="td-match">🎉 ${(t.legs || []).length === 1 ? 'single' : (t.legs || []).length + ' láb'}<br/><span style="font-size:11px;color:var(--muted)">${(t.legs || []).map(l => l.pick).join(' + ')}</span></td>
       <td class="td-odds">${parseFloat(t.odds || 0).toFixed(2)}</td>
       <td class="td-result"><span class="badge ${t.result}">${(rl[t.result] || '–') + early}</span></td>
       <td class="td-pl ${pl > 0 ? 'pos' : pl < 0 ? 'neg' : 'zero'}">${fmt(pl)}</td></tr>`;

@@ -883,7 +883,7 @@ function comboCardHTML(c, showResult) {
   <div class="tip-card" style="border-color:#5d4037">
     <div class="tip-top">
       ${statIsBuli(c)
-        ? `<span class="bdg" style="background:#4a148c;color:#e1bee7">🎉 ${c.legN || (c.legs||[]).length} LÁBAS BULI SZELVÉNY</span>`
+        ? `<span class="bdg" style="background:#4a148c;color:#e1bee7">🎉 ${(c.legs||[]).length === 1 ? "BULI SINGLE" : `${c.legN || (c.legs||[]).length} LÁBAS BULI SZELVÉNY`}</span>`
         : c.extraSlip
         ? `<span class="bdg" style="background:#b71c1c;color:#fff">🎯 EXTRA SZELVÉNY</span>`
         : `<span class="bdg" style="background:#4e342e;color:#ffcc80">🎰 ${c.legN} LÁBAS KOMBI</span>`}
@@ -1810,7 +1810,7 @@ async function saveTipEditor() {
   if (tipEditor.kind === "combo") {
     const legs = [...document.querySelectorAll("#te-legs .te-leg")].map(teReadBlock);
     const bad = legs.findIndex(l => !l.match || !l.pick || !(l.odds > 1));
-    if (legs.length < 2) return err.textContent = "A kombihoz legalább 2 láb kell.";
+    if (legs.length < (tipEditor.tier === "buli" ? 1 : 2)) return err.textContent = tipEditor.tier === "buli" ? "A buli szelvényhez legalább 1 láb kell." : "A kombihoz legalább 2 láb kell.";
     if (bad >= 0) return err.textContent = `${[1, 5].includes(bad + 1) ? "Az" : "A"} ${bad + 1}. lábnál hiányzik a csapat, a tipp vagy az odds (1-nél nagyobb szám).`;
     body = { legs, note };
   } else {
