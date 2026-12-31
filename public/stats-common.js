@@ -4,9 +4,11 @@
 
 var STAT_SETTLED = ['won', 'lost', 'push', 'half_won', 'half_lost'];
 
-// Publikált (jóváhagyott), lezárt foci single, free és kombi tippek számítanak
+// Publikált (jóváhagyott), lezárt foci single, free és kombi tippek számítanak.
+// A 🎉 buli szelvények NEM (saját összesítőjük van: statBuliTip).
 function statTip(t) {
   if (t.type === 'value' || t.approved === false) return false;
+  if (statIsBuli(t)) return false;
   if (STAT_SETTLED.indexOf(t.result) === -1) return false;
   return t.type === 'combo' || t.type === 'free' || /soccer|foci|⚽/i.test((t.sport || '') + ' ' + (t.sportLabel || ''));
 }
@@ -16,11 +18,17 @@ var STAT_TIERS = {
   value:     { label: '💎 Value-tipp',    short: 'VALUE',      stake: 1,    combo: false },
   extra:     { label: '⭐ Extra tipp',     short: 'EXTRA',      stake: 0.5,  combo: false },
   kombi:     { label: '🎰 Napi VIP-kombi', short: 'NAPI KOMBI', stake: 0.5,  combo: true  },
-  nagykombi: { label: '🎉 Nagy kombi',     short: 'NAGY KOMBI', stake: 0.25, combo: true  }
+  nagykombi: { label: '🎉 Nagy kombi',     short: 'NAGY KOMBI', stake: 0.25, combo: true  },
+  buli:      { label: '🎉 Buli szelvény',  short: 'BULI',       stake: 0.1,  combo: true  }
 };
+var BULI_NOTE = '🎉 Buli szelvény – csak az izgalom kedvéért, nem számít bele a statisztikába';
 function statIsFree(t) { return t.type === 'free' || (t.type === 'combo' && !!t.free); }
 function statIsCombo(t) { return t.type === 'combo' || (Array.isArray(t.legs) && t.legs.length > 0); }
+function statIsBuli(t) { return statIsCombo(t) && t.tier === 'buli'; }
+// Lezárt, publikált buli szelvény (a külön buli-összesítőbe)
+function statBuliTip(t) { return statIsBuli(t) && t.approved !== false && STAT_SETTLED.indexOf(t.result) !== -1; }
 function statTierOf(t) {
+  if (statIsBuli(t)) return 'buli';
   if (statIsFree(t)) return 'free';
   if (STAT_TIERS[t.tier] && STAT_TIERS[t.tier].combo === statIsCombo(t)) return t.tier;
   return statIsCombo(t) ? 'kombi' : 'value';

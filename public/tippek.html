@@ -48,6 +48,8 @@
   .tier-title { font-size: 18px; font-weight: 800; letter-spacing: .3px; }
   .tier-free .tier-title { color: #00e676; }
   .tier-vip  .tier-title { color: #ffc107; }
+  .tier-buli { border: 2px dashed rgba(206,147,216,.55); background: rgba(206,147,216,.035); }
+  .tier-buli .tier-title { color: #e1bee7; }
   .tier-sub   { font-size: 12px; color: #78909c; }
   .bdg-vip    { background: rgba(255,193,7,.15); color: #ffc107; }
   .member-badge { font-size: 11px; font-weight: 700; padding: 3px 9px; border-radius: 10px; white-space: nowrap; }
@@ -273,7 +275,7 @@ button.lang-toggle{background:transparent;border:1px solid #1e3a2f;border-radius
 <div class="gl-item"><b>Single / Free tipp</b>A single egyetlen fogadás egy meccsre. A free tipp ingyenes, mindenki számára látható tipp – a többi az előfizetőké.</div>
 <div class="gl-item"><b>Eredmények</b>✅ Nyert · ❌ Veszett · ↩️ Visszajár (a tét visszajár) · ½✅ Fél nyert · ½❌ Fél veszett (ázsiai vonalaknál).</div><div class="gl-item"><b>⚡ Korai kifizetés</b>Egyes fogadóirodák a meccs végeredményére szóló fogadást előre nyertesként fizetik ki, ha a választott csapat 2 gólos előnybe kerül. Ha egy tippünk így kifizetett, nyertesként számoljuk el teljes oddsszal, és ⚡ jel mutatja – akkor is, ha a végeredmény végül nem lett nyerő.</div>
 <div class="gl-item"><b>Rendes játékidő</b>A tippek a rendes játékidő (90 perc + a játékvezető által hozzáadott ráadásidő) eredményére vonatkoznak; a kupameccsek 2×15 perces hosszabbítása és a tizenegyespárbaj nem számít.</div>
-<div class="gl-item"><b>Egység, profit, ROI</b>A statisztika a tipp szintjéhez tartozó tétet számolja: 💎 Value-tipp 1 egység, ⭐ Extra tipp 0,5 egység, 🎰 Napi VIP-kombi 0,5 egység, 🎉 Nagy kombi 0,25 egység (a free tipp 1 egység, ha VIP-szintből lett free, annak a tétje). Nyerésnél a tét × (odds − 1) a profit, vesztésnél a tét veszik el. A ROI a profit és az összes tét aránya.</div>
+<div class="gl-item"><b>Egység, profit, ROI</b>A statisztika a tipp szintjéhez tartozó tétet számolja: 💎 Value-tipp 1 egység, ⭐ Extra tipp 0,5 egység, 🎰 Napi VIP-kombi 0,5 egység, a régi 🎉 Nagy kombi 0,25 egység (a free tipp 1 egység, ha VIP-szintből lett free, annak a tétje). Nyerésnél a tét × (odds − 1) a profit, vesztésnél a tét veszik el. A ROI a profit és az összes tét aránya.</div><div class="gl-item"><b>🎉 Buli szelvény</b>Nagyobb oddsú, több lábas szelvény csak az izgalom kedvéért, javasolt tét 0,1 egység. A VIP része, de <b>nem számít bele a statisztikába</b>: saját, külön összesítője van.</div>
 </div>
 <div class="gl-note">🔞 Csak 18 év felett. A fogadás kockázattal jár – csak annyit tegyél meg, amennyi elvesztését megengedheted magadnak.</div></div>
   </div>
@@ -309,8 +311,14 @@ button.lang-toggle{background:transparent;border:1px solid #1e3a2f;border-radius
       <div id="combo-wrap" style="display:none">
         <hr class="divider">
         <div class="section-title" style="color:#ffcc80" data-i18n="tips.combo_title">🎰 Kombik</div>
-        <div class="section-sub" data-i18n="tips.combo_sub">🎰 Napi VIP-kombi (2–3 láb, 0,5 egység) és 🎉 Nagy kombi (3–6 láb, 0,25 egység) – kis téttel, az izgalomért</div>
+        <div class="section-sub" data-i18n="tips.combo_sub">🎰 Napi VIP-kombi: 2–3 láb, 2–3 körüli eredő odds, 0,5 egység</div>
         <div id="combo-list"></div>
+      </div>
+      <!-- 🎉 Buli szelvények: a VIP része, de a fő statisztikába nem számít bele -->
+      <div id="buli-block" class="tier-buli" style="display:none;border-radius:12px;padding:12px;margin-top:14px">
+        <div class="section-title" style="color:#e1bee7" data-i18n="tips.buli_title">🎉 Buli szelvények</div>
+        <div class="section-sub" style="margin-bottom:8px" data-i18n="tips.buli_note">Csak az izgalom kedvéért, nem számít bele a statisztikába. Javasolt tét: 0,1 egység.</div>
+        <div id="buli-list"></div>
       </div>
     </div>
   </div>
@@ -343,6 +351,7 @@ button.lang-toggle{background:transparent;border:1px solid #1e3a2f;border-radius
     <div id="combo-stats" style="display:none">
       <div id="combo-history"></div>
     </div>
+    <div id="buli-history" style="margin-top:12px"></div>
     <div id="history-list"><div class="empty" data-i18n="tips.no_history">Még nincsenek rögzített tippek.</div></div>
   </div>
 
@@ -710,6 +719,14 @@ function parseCommence(c) {
   return parseInt(m[1])*1000000+parseInt(m[2])*10000+parseInt(m[3])*100+parseInt(m[4]);
 }
 
+// A tipp meccsnapja "YYYY. MM. DD." alakban – az évet a stats-common.js adja (decemberi tipp januárban
+// is decemberi marad; korábban az aktuális évet írtuk hozzá, ami évfordulón rossz napra tette a tippet)
+function histDayKey(t) {
+  const d = statTipDay(t);
+  if (!d) return getDay(t.addedAt);
+  const [y, m, dd] = d.split("-");
+  return `${y}. ${m}. ${dd}.`;
+}
 function getDay(addedAt) {
   if (!addedAt) return "–";
   const p = addedAt.split(" ");
@@ -819,7 +836,7 @@ function tierBadge(t) {
   const k = statTierOf(t);
   if (k === "free") return `<span class="bdg" style="background:rgba(0,230,118,.12);color:#69f0ae;margin-left:6px">💰 ${statStakeLabel(statStake(t))}</span>`;
   const tr = STAT_TIERS[k];
-  const col = { value: ["#0d3b2a", "#69f0ae"], extra: ["#3a2f0b", "#ffd54f"], kombi: ["#4e342e", "#ffcc80"], nagykombi: ["#4a148c", "#e1bee7"] }[k];
+  const col = { value: ["#0d3b2a", "#69f0ae"], extra: ["#3a2f0b", "#ffd54f"], kombi: ["#4e342e", "#ffcc80"], nagykombi: ["#4a148c", "#e1bee7"], buli: ["#4a148c", "#e1bee7"] }[k];
   return `<span class="bdg" style="background:${col[0]};color:${col[1]};margin-left:6px">${tr.label.split(" ")[0]} ${tr.short} · ${statStakeLabel(statStake(t))}</span>`;
 }
 
@@ -865,13 +882,16 @@ function comboCardHTML(c, showResult) {
   return `
   <div class="tip-card" style="border-color:#5d4037">
     <div class="tip-top">
-      ${c.extraSlip
+      ${statIsBuli(c)
+        ? `<span class="bdg" style="background:#4a148c;color:#e1bee7">🎉 ${c.legN || (c.legs||[]).length} LÁBAS BULI SZELVÉNY</span>`
+        : c.extraSlip
         ? `<span class="bdg" style="background:#b71c1c;color:#fff">🎯 EXTRA SZELVÉNY</span>`
         : `<span class="bdg" style="background:#4e342e;color:#ffcc80">🎰 ${c.legN} LÁBAS KOMBI</span>`}
-      ${c.free ? `<span class="bdg" style="background:rgba(0,230,118,.15);color:#00e676;margin-left:6px">${window.t('tips.free_badge')}</span>${tierBadge(c)}`
+      ${statIsBuli(c) ? `<span class="bdg bdg-vip" style="margin-left:6px">💎 VIP</span>${tierBadge(c)}` : c.free ? `<span class="bdg" style="background:rgba(0,230,118,.15);color:#00e676;margin-left:6px">${window.t('tips.free_badge')}</span>${tierBadge(c)}`
                : `<span class="bdg bdg-vip" style="margin-left:6px">💎 VIP</span>${tierBadge(c)}`}
       <span class="bdg" style="background:#3e2723;color:#ffcc80;margin-left:auto">Össz odds: ${c.odds}</span>
     </div>
+    ${statIsBuli(c) ? `<div style="font-size:11px;color:#ce93d8;margin-top:6px">${BULI_NOTE}</div>` : ""}
     <div style="margin:6px 0">${legs}</div>
     ${comboNoteHTML(c)}
     ${payoutLine}
@@ -1001,6 +1021,15 @@ function updateFreeEmpty() {
   fe.style.display = has ? "none" : "";
 }
 
+// 🎉 Buli szelvények blokk (a VIP blokkon belül): a nyitott szelvények, odds szerint növekvő sorrendben
+function renderBuli(list, showResult) {
+  const box = document.getElementById("buli-block");
+  if (!box) return;
+  const sorted = [...(list || [])].sort((a, b) => (parseFloat(a.odds) || 0) - (parseFloat(b.odds) || 0));
+  box.style.display = sorted.length ? "" : "none";
+  document.getElementById("buli-list").innerHTML = sorted.map(c => comboCardHTML(c, showResult)).join("");
+}
+
 function renderTips() {
   document.getElementById("vip-singles-head").style.display = "";
   const sa = [...aiTips].filter(t=>!t.result||t.result==="pending").sort((a,b)=>parseCommence(a.commence)-parseCommence(b.commence));
@@ -1010,8 +1039,9 @@ function renderTips() {
   const sc = [...comboTips].filter(t=>!t.result||t.result==="pending")
     .filter(c => !(c.legs||[]).some(l => l.result === "lost"));
   // Free kombi → az ingyenes blokkba; a többi kombi a VIP blokkba
-  document.getElementById("free-combo-list").innerHTML = sc.filter(c => c.free).map(c=>comboCardHTML(c,true)).join("");
-  const vipCombos = sc.filter(c => !c.free);
+  document.getElementById("free-combo-list").innerHTML = sc.filter(c => c.free && !statIsBuli(c)).map(c=>comboCardHTML(c,true)).join("");
+  renderBuli(sc.filter(c => statIsBuli(c) && !c.free), true);
+  const vipCombos = sc.filter(c => !c.free && !statIsBuli(c));
   const wrap = document.getElementById("combo-wrap");
   if (vipCombos.length) {
     wrap.style.display = "";
@@ -1043,7 +1073,8 @@ function renderHistory() {
   // ── Kombi szekció: csak jóváhagyott kombik az előzményekben ──────────
   const isApprovedH = t => t.approved !== false || (t.result && t.result !== "pending");
   const isFoci = t => t.type === "free" || /soccer|foci|⚽/i.test((t.sport||"")+" "+(t.sportLabel||""));
-  const combos = history.filter(t => t.type === "combo" && isApprovedH(t));
+  const combos = history.filter(t => t.type === "combo" && isApprovedH(t) && !statIsBuli(t));
+  const bulis  = history.filter(t => statIsBuli(t) && isApprovedH(t));
   const cStats = document.getElementById("combo-stats");
   cStats.style.display = combos.length ? "" : "none";
 
@@ -1159,31 +1190,12 @@ function renderHistory() {
 
   // Egy korábbi hónap: napokra bontva, összecsukva (alapból zárva).
   // Meccs dátuma: commence alapján csoportosítunk (nem addedAt), mert az a tényleges nap
-  function getMatchDay(t) {
-    // commence formátum: "09. 17. 21:00" → "2026. 09. 17."
-    const c = t.commence || "";
-    const cm = String(c).match(/^(\d{2})\.\s*(\d{2})/);
-    if (cm) {
-      const year = new Date().getFullYear();
-      return `${year}. ${cm[1]}. ${cm[2]}.`;
-    }
-    // Fallback: addedAt
-    return getDay(t.addedAt);
-  }
+  const getMatchDay = histDayKey;
   const todayMK      = monthKeyOf(todayKey());
   const currentYear  = yearOf(todayMK);
 
-  // Meccs dátuma: commence alapján (nem addedAt), ez a helyes csoportosítás
-  function getCommenceDay(t) {
-    const c = String(t.commence || "");
-    const cm = c.match(/^(\d{2})\.\s*(\d{2})/);
-    if (cm) {
-      const yr = new Date().getFullYear();
-      const mo = cm[1].padStart(2,"0"), dy = cm[2].padStart(2,"0");
-      return getDay(`${yr}. ${mo}. ${dy}.`);
-    }
-    return getDay(t.addedAt);
-  }
+  // Meccs dátuma (nem addedAt), ez a helyes csoportosítás
+  const getCommenceDay = histDayKey;
 
   function makeMonthSection(monthKey, tips) {
     const id = "ms-"+(dayCounter++);
@@ -1258,17 +1270,8 @@ function renderHistory() {
     const pendingByDay = {};
     pending.forEach(t=>{ const d=getDay(t.addedAt); if(!pendingByDay[d]) pendingByDay[d]=[]; pendingByDay[d].push(t); });
     // Lezárt tippeket meccs dátuma (commence) szerint csoportosítjuk, nem generálás dátuma szerint
-    function getGroupDay(t) {
-      const c = t.commence || "";
-      // "09. 17. 21:00" vagy "09.17 21:00" formátum → év hozzáadásával
-      const cm = c.match(/^(\d{2})\.\s*(\d{2})/);
-      if (cm) {
-        const yr = new Date().getFullYear();
-        const d = new Date(yr, +cm[1]-1, +cm[2]);
-        if (!isNaN(d)) return getDay(`${yr}. ${String(+cm[1]).padStart(2,"0")}. ${String(+cm[2]).padStart(2,"0")}.`);
-      }
-      return getDay(t.addedAt);
-    }
+    // Lezárt tippeket meccs dátuma szerint csoportosítjuk (kombinál az utolsó lábé), nem generálás dátuma szerint
+    const getGroupDay = histDayKey;
     const doneByDay = {};
     done.forEach(t=>{ const d=getGroupDay(t); if(!doneByDay[d]) doneByDay[d]=[]; doneByDay[d].push(t); });
 
@@ -1325,6 +1328,18 @@ function renderHistory() {
   el.innerHTML = freeSection + (HforList.length ? groupedHtml(HforList, "single") : (hasFreePending ? "" : '<div class="empty">Még nincsenek rögzített foci tippek.</div>'));
   const comboHist = document.getElementById("combo-history");
   if (comboHist) comboHist.innerHTML = combos.length ? groupedHtml(combos, "kombi") : "";
+  // 🎉 Buli szelvények: külön összesítővel, a fenti számokba nem számítanak bele
+  const buliHist = document.getElementById("buli-history");
+  if (buliHist) {
+    const bs = statCalc(bulis.filter(statBuliTip));
+    const bWon = bulis.filter(t => t.result === "won").length;
+    const pCol = bs.profit > 0 ? "#69f0ae" : bs.profit < 0 ? "#ef9a9a" : "#90a4ae";
+    buliHist.innerHTML = bulis.length ? `
+      <div class="section-header" style="background:#2a0f33;color:#e1bee7">🎉 Buli szelvények – külön összesítő</div>
+      <div style="font-size:12px;color:#ce93d8;margin:4px 0 8px">${BULI_NOTE}</div>
+      <div style="font-size:13px;color:#cfd8dc;margin-bottom:8px">${bs.settled} lezárt · ✅ ${bWon} nyert · eredmény 0,1 egységgel: <b style="color:${pCol}">${bs.profit >= 0 ? "+" : ""}${bs.profit.toFixed(2).replace(".", ",")} egység</b></div>
+      ${groupedHtml(bulis, "buli")}` : "";
+  }
 }
 
 function toggleDay(id) {
@@ -1422,6 +1437,7 @@ function renderLocked(needSubscription, freeTips, freeCombos = [], vipCounts = n
   // ── Ingyenes blokk: a free single tippeket a renderFreeTipSection rajzolja (currentFreeTips),
   //    itt a free kombik kerülnek mellé (kijelentkezve is látszanak) ──
   document.getElementById("free-combo-list").innerHTML = (freeCombos || []).map(c => comboCardHTML(c, false)).join('');
+  renderBuli([], false);   // a buli szelvény VIP-tartalom: zárolt nézetben nem látszik
   updateFreeEmpty();
 
   // ── VIP blokk: elmosott minta-kártyák + a mai VIP tippek SZÁMA + felhívás ──
@@ -1734,10 +1750,10 @@ function teAddLeg(data) {
   document.getElementById("te-legs").appendChild(teMatchBlock(data || {}, true));
   teRenumber(); teUpdateTotal();
 }
-// Tippszint-választó: single → Value / Extra, kombi → Napi kombi / Nagy kombi, free → nincs
+// Tippszint-választó: single → Value / Extra, kombi → Napi kombi / Buli szelvény (a régi Nagy kombi csak meglévőnél), free → nincs
 function teRenderTiers() {
   const kind = tipEditor.kind;
-  const keys = kind === "combo" ? ["kombi", "nagykombi"] : kind === "ai" ? ["value", "extra"] : [];
+  const keys = kind === "combo" ? ["kombi", "buli", ...(tipEditor.origTier === "nagykombi" ? ["nagykombi"] : [])] : kind === "ai" ? ["value", "extra"] : [];
   if (!keys.includes(tipEditor.tier)) tipEditor.tier = keys[0] || null;
   document.getElementById("te-tier-wrap").style.display = keys.length ? "" : "none";
   document.getElementById("te-tier").innerHTML = keys.map(k =>
