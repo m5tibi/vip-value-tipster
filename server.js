@@ -409,7 +409,7 @@ function comboProfit(t) {
 }
 // ── Kombi statisztika (külön a singlektől) ────────────────
 function calcComboStats() {
-  const c       = history.filter(t => t.type === "combo");
+  const c       = history.filter(t => t.type === "combo" && !tiers.isBuli(t));
   const settled = c.filter(t => SETTLED.includes(t.result));
   const won     = c.filter(t => t.result === "won").length;
   const lost    = c.filter(t => t.result === "lost").length;
@@ -424,13 +424,13 @@ function calcComboStats() {
 function buildStatsMsg(title) {
   // Ugyanaz a számítás mint az /api/admin/stats endpointban → track record oldallal konzisztens
   const SETTLED_RES = ["won", "lost", "push", "half_won", "half_lost"];
-  const allSettled = [...history, ...comboTips].filter(t => isApproved(t) && SETTLED_RES.includes(t.result));
+  const allSettled = [...history, ...comboTips].filter(t => isApproved(t) && SETTLED_RES.includes(t.result) && !tiers.isBuli(t));
   const won      = allSettled.filter(t => t.result === "won").length;
   const lost     = allSettled.filter(t => t.result === "lost").length;
   const halfWon  = allSettled.filter(t => t.result === "half_won").length;
   const halfLost = allSettled.filter(t => t.result === "half_lost").length;
   const push     = allSettled.filter(t => t.result === "push").length;
-  const pend     = history.filter(t => isApproved(t) && (!t.result || t.result === "pending")).length;
+  const pend     = history.filter(t => isApproved(t) && !tiers.isBuli(t) && (!t.result || t.result === "pending")).length;
   const decN     = won + lost + halfWon + halfLost;
   const wr       = decN ? (((won + halfWon * 0.5) / decN) * 100).toFixed(1) + "%" : "–";
   const profit   = allSettled.reduce((sum, t) => {
@@ -2306,36 +2306,16 @@ setInterval(async () => {
       const yestStr = yest.toLocaleDateString("hu-HU", { timeZone: "Europe/Budapest",
         year: "numeric", month: "2-digit", day: "2-digit" }).replace(/\./g,"").trim()
         .replace(/(\d{4})\s*(\d{2})\s*(\d{2})/, "$1-$2-$3");
-      // Tegnapi meccsek: a commence (meccs dátuma) alapján szűrünk
-      function parseSingleCommence(s) {
-        const c = String(s || "").trim();
-        // "09.03 20:30" vagy "09. 03. 00:30" (szóközzel)
-        const m1 = c.match(/^(\d{2})\.\s*(\d{2})/);
-        if (m1) return `2026-${m1[1]}-${m1[2]}`;
-        const m2 = c.match(/^(\d{4})-(\d{2})-(\d{2})/);
-        if (m2) return `${m2[1]}-${m2[2]}-${m2[3]}`;
-        return null;
-      }
-      function parseCommenceDate(t) {
-        // Kombi: az UTOLSÓ láb dátuma (amikor ténylegesen lezárul)
-        if (t.type === "combo" && Array.isArray(t.legs) && t.legs.length) {
-          const dates = t.legs.map(l => parseSingleCommence(l.commence)).filter(Boolean).sort();
-          if (dates.length) return dates[dates.length - 1];
-        }
-        const d = parseSingleCommence(t.commence);
-        if (d) return d;
-        // addedAt / settledAt fallback
-        const raw = t.addedAt || t.settledAt || "";
-        const s = String(raw);
-        const iso = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
-        if (iso) return `${iso[1]}-${iso[2]}-${iso[3]}`;
-        const hu = s.match(/^(\d{4})\.\s*(\d{1,2})\.\s*(\d{1,2})/);
-        if (hu) return `${hu[1]}-${String(hu[2]).padStart(2,"0")}-${String(hu[3]).padStart(2,"0")}`;
-        return null;
-      }
-      const yestSettled = history.filter(t =>
+      // Tegnapi meccsek: a meccs napja (kombinál az utolsó lábé) – ugyanaz a szabály, mint a statisztikában.
+      // (Korábban a kezdési időhöz fixen 2026-ot írt, ami januártól minden tippet kihagyott volna.)
+      const parseCommenceDate = t => statTipDayS(t);
+      const yestAll = history.filter(t =>
         SETTLED.includes(t.result) && isApproved(t) && parseCommenceDate(t) === yestStr
       );
+      // A buli szelvények külön üzenetben mennek (VIP-tartalom, a fő számokba nem számítanak bele)
+      const yestBuli = yestAll.filter(t => tiers.isBuli(t));
+      const yestSettled = yestAll.filter(t => !tiers.isBuli(t));
+      if (yestBuli.length) await sendTelegram(buliResultMsg(yestBuli, yestStr));
       if (!yestSettled.length) {
         await sendTelegram(`📊 <b>Előző nap (${yestStr})</b>\nNincs lezárt tipp.`);
       } else {
@@ -2464,7 +2444,7 @@ app.get("/api/status", (req, res) => {
 app.get("/api/admin/stats", (req, res) => {
   if (!requireAdmin(req, res)) return;
   const SETTLED = ["won","lost","push","half_won","half_lost"];
-  const allSettled = [...history, ...comboTips].filter(t => isApproved(t) && SETTLED.includes(t.result));
+  const allSettled = [...history, ...comboTips].filter(t => isApproved(t) && SETTLED.includes(t.result) && !tiers.isBuli(t));
   const won       = allSettled.filter(t => t.result === "won").length;
   const lost      = allSettled.filter(t => t.result === "lost").length;
   const halfWon   = allSettled.filter(t => t.result === "half_won").length;
@@ -2522,14 +2502,15 @@ app.get("/api/admin/stats", (req, res) => {
 
   res.json({ settled: allSettled.length, won, lost, push, halfWon, halfLost,
              winRate, profit: parseFloat(profit.toFixed(2)), roi, monthly,
-             byTier: tiers.byTier(history.filter(isStatTip), statUnitProfit) });
+             byTier: tiers.byTier(history.filter(isStatTip), statUnitProfit), buli: buliSummary() });
 });
 
 // A statisztikába számító tippek – UGYANEZ a szabály fut a statisztika oldalon is (statTip),
 // így a havi számok összege mindig kiadja az all time számot:
 // publikált (jóváhagyott), lezárt single foci, free és kombi tippek.
+// A 🎉 buli szelvények NEM számítanak bele (saját összesítőjük van: isBuliStatTip / buliSummary).
 const isStatTip = t =>
-  t.type !== "value" && isApproved(t) && SETTLED.includes(t.result) &&
+  t.type !== "value" && isApproved(t) && SETTLED.includes(t.result) && !tiers.isBuli(t) &&
   (t.type === "combo" || t.type === "free" || /soccer|foci|⚽/i.test((t.sport || "") + " " + (t.sportLabel || "")));
 // Tippenkénti profit – pontosan úgy, mint a statisztika oldalon (tipProfit a statisztika.html-ben),
 // tippenként 2 tizedesre kerekítve, hogy a két kijelzés fillérre egyezzen.
@@ -2582,6 +2563,27 @@ function statTipDayS(t) {
   if (t.type === "combo" && Array.isArray(t.legs)) t.legs.forEach(l => { const d = statCommenceDayS(l.commence, added); if (d && (!day || d > day)) day = d; });
   return day || statCommenceDayS(t.commence, added) || added;
 }
+const isBuliStatTip = t => tiers.isBuli(t) && isApproved(t) && SETTLED.includes(t.result);
+/** A buli szelvények külön összesítője (0,1 egységes téttel számolva). */
+function buliSummary(H = history) {
+  const B = H.filter(isBuliStatTip);
+  const open = H.filter(t => tiers.isBuli(t) && isApproved(t) && (!t.result || t.result === "pending")).length;
+  return { ...tiers.summarize(B, statUnitProfit), open, note: tiers.BULI_NOTE };
+}
+/** Előző napi buli szelvények eredménye: szelvényenként egy sor, alul a nap és az összesítő (0,1 egységgel). */
+function buliResultMsg(list, dayStr) {
+  const icon = r => r === "won" ? "✅" : r === "push" ? "↩️" : "❌";
+  const fmt = v => (v >= 0 ? "+" : "") + v.toFixed(2).replace(".", ",");
+  const lines = list.map(c => {
+    const early = c.result === "won" && (c.legs || []).some(l => l.earlyPayout && l.result === "won") ? " ⚡" : "";
+    return `${icon(c.result)} ${(c.legs || []).length} lábas @${String(c.odds).replace(".", ",")}${early} → ${fmt(statProfit(c))} egység`;
+  });
+  const day = tiers.summarize(list, statUnitProfit), all = buliSummary();
+  return `🎉 <b>Buli szelvények – ${dayStr}</b>\n<i>Csak az izgalom kedvéért, nem számít bele a statisztikába.</i>\n\n` +
+    lines.join("\n") +
+    `\n\nNap: ${day.won}/${day.settled} nyert, ${fmt(day.profit)} egység` +
+    `\nÖsszesen eddig: ${all.settled} szelvény, ${all.won} nyert, ${fmt(all.profit)} egység (0,1 egységes téttel)`;
+}
 const isFreeStatTip = t => t.type === "free" || (t.type === "combo" && !!t.free);
 // Összesítés pontosan úgy, mint a /api/public-stats és a statisztika oldal
 function summarizeTips(H) {
@@ -2594,9 +2596,10 @@ function weeklyStats(now = new Date()) {
   const from = huDay(new Date(now.getTime() - 7 * 86400000)), to = huDay(new Date(now.getTime() - 86400000));
   const inWeek = t => { const d = statTipDayS(t); return d && d >= from && d <= to; };
   const H = history.filter(t => isStatTip(t) && inWeek(t));
-  const open = history.filter(t => isApproved(t) && t.type !== "value" && (!t.result || t.result === "pending") && inWeek(t)).length;
+  const open = history.filter(t => isApproved(t) && t.type !== "value" && !tiers.isBuli(t) && (!t.result || t.result === "pending") && inWeek(t)).length;
   return { from, to, total: summarizeTips(H), vip: summarizeTips(H.filter(t => !isFreeStatTip(t))),
-           free: summarizeTips(H.filter(isFreeStatTip)), byTier: tiers.byTier(H, statUnitProfit), open };
+           free: summarizeTips(H.filter(isFreeStatTip)), byTier: tiers.byTier(H, statUnitProfit), open,
+           buli: buliSummary(history.filter(inWeek)) };
 }
 app.get("/api/admin/weekly-summary", (req, res) => {
   if (!requireAdmin(req, res)) return;
@@ -2617,7 +2620,7 @@ app.get("/api/public-stats", (req, res) => {
   const staked   = stakedSum(H);
   const roi = staked ? ((profit / staked) * 100).toFixed(1) : null;
   res.json({ settled, won, lost, push, halfWon, halfLost, winRate, profit: parseFloat(profit.toFixed(2)), roi,
-             byTier: tiers.byTier(H, statUnitProfit) });
+             byTier: tiers.byTier(H, statUnitProfit), buli: buliSummary() });
 });
 
 app.post("/api/refresh", async (req, res) => {
@@ -2638,6 +2641,11 @@ const cleanStr = (v, max = 200) => String(v == null ? "" : v).trim().slice(0, ma
 const cleanOdds = v => { const n = parseFloat(String(v == null ? "" : v).replace(",", ".")); return n > 1 && n < 1000 ? parseFloat(n.toFixed(2)) : null; };
 // Kombi lábak tisztítása. A régi lábak közül az azonos meccsű láb eredményét és liga-kulcsát
 // megtartjuk; kicserélt (más meccsű) lábnál ezek törlődnek, hogy az elszámolás újra keressen.
+const comboLib = require("./lib/combos");
+function comboDuplicates(legs, exceptId = null) {
+  const open = history.filter(t => t.type === "combo" && t.id !== exceptId && (!t.result || t.result === "pending"));
+  return comboLib.findDuplicates(legs, open, c => tiers.tierLabel(c).split(" · ")[0]);
+}
 function cleanLegs(legs, oldLegs = []) {
   if (!Array.isArray(legs)) return null;
   const out = [];
@@ -2952,6 +2960,8 @@ app.post("/api/history", (req, res) => {
   if (kind === "combo") {
     const legs = cleanLegs(b.legs);
     if (!legs || legs.length < 2) return res.status(400).json({ error: "A kombihoz legalább 2 kitöltött láb kell (meccs, tipp, odds)" });
+    const dup = comboDuplicates(legs);
+    if (dup.length) return res.status(409).json({ error: `Ismétlődő láb: ${dup.join("; ")}`, duplicates: dup });
     tip = { ...base, id: `combo-man-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, type: "combo",
             legN: legs.length, legs, odds: comboOdds(legs), comboPayout: null, note: note || `${legs.length} lábas kötés`,
             ...tiers.tierFields(b.tier, true) };
@@ -3030,6 +3040,8 @@ app.patch("/api/history/:id", (req, res) => {
     if (legs !== undefined) {
       const clean = cleanLegs(legs, cur.legs || []);
       if (!clean) return res.status(400).json({ error: "Minden lábhoz kell meccs, tipp és 1-nél nagyobb odds" });
+      const dup = comboDuplicates(clean, cur.id);
+      if (dup.length) return res.status(409).json({ error: `Ismétlődő láb: ${dup.join("; ")}`, duplicates: dup });
       patch.legs = clean;
       patch.legN = clean.length;
       patch.odds = comboOdds(clean);

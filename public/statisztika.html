@@ -240,6 +240,14 @@ button.lang-toggle{background:transparent;border:1px solid #1a2f4a;border-radius
   <div id="tips-table"><div class="loading" data-i18n="stat.loading">Adatok betöltése...</div></div>
 </div>
 
+<!-- 🎉 Buli szelvények: külön összesítő, a fenti számokba nem számítanak bele -->
+<div class="table-wrap" id="buli-section" style="display:none;margin-top:18px">
+  <div class="chart-title" style="margin-bottom:4px"><span>🎉 Buli szelvények – külön összesítő</span></div>
+  <div style="font-size:12px;color:#ce93d8;margin-bottom:8px" id="buli-note"></div>
+  <div id="buli-summary" style="font-size:13px;margin-bottom:8px"></div>
+  <div id="buli-table"></div>
+</div>
+
 <div class="cta-box">
   <div class="cta-inner">
     <h2 data-i18n-html="stat.cta_h2">Meggyőzött a track record?<br/><em>Csatlakozz ingyen.</em></h2>
@@ -378,6 +386,31 @@ function renderTierTable(tips) {
   if (!rows) { box.style.display = 'none'; return; }
   box.style.display = '';
   document.getElementById('tier-table').innerHTML = `<table><thead><tr><th>Szint</th><th>Lezárt</th><th>Nyerési arány</th><th>Tét (egység)</th><th>Profit</th><th>ROI</th></tr></thead><tbody>${rows}</tbody></table>`;
+}
+
+// 🎉 Buli szelvények: lezárt, publikált szelvények saját összesítővel (0,1 egységes téttel)
+function renderBuliSection(hist) {
+  const box = document.getElementById('buli-section');
+  const list = hist.filter(statBuliTip).sort((a, b) => (statTipDay(b) || '').localeCompare(statTipDay(a) || ''));
+  if (!list.length) { box.style.display = 'none'; return; }
+  box.style.display = '';
+  const c = statCalc(list);
+  const won = list.filter(t => t.result === 'won').length;
+  const fmt = v => (v >= 0 ? '+' : '') + v.toFixed(2).replace('.', ',');
+  document.getElementById('buli-note').textContent = BULI_NOTE;
+  document.getElementById('buli-summary').innerHTML =
+    `${c.settled} szelvény · ✅ ${won} nyert · eredmény: <b class="${c.profit >= 0 ? 'pos' : 'neg'}">${fmt(c.profit)} egység</b>`;
+  const rl = { won: '✅ Nyert', lost: '❌ Veszített', push: '↩️ Visszajár' };
+  const rows = list.map(t => {
+    const pl = statProfit(t);
+    const early = t.result === 'won' && (t.legs || []).some(l => l.earlyPayout && l.result === 'won') ? ' ⚡' : '';
+    return `<tr><td class="td-date">${formatDate(statTipDay(t))}</td>
+      <td class="td-match">🎉 ${(t.legs || []).length} láb<br/><span style="font-size:11px;color:var(--muted)">${(t.legs || []).map(l => l.pick).join(' + ')}</span></td>
+      <td class="td-odds">${parseFloat(t.odds || 0).toFixed(2)}</td>
+      <td class="td-result"><span class="badge ${t.result}">${(rl[t.result] || '–') + early}</span></td>
+      <td class="td-pl ${pl > 0 ? 'pos' : pl < 0 ? 'neg' : 'zero'}">${fmt(pl)}</td></tr>`;
+  }).join('');
+  document.getElementById('buli-table').innerHTML = `<table><thead><tr><th>Dátum</th><th>Szelvény</th><th>Odds</th><th>Eredmény</th><th style="text-align:right">P/L</th></tr></thead><tbody>${rows}</tbody></table>`;
 }
 
 function renderTable(tips) {
@@ -634,6 +667,7 @@ async function loadData() {
         return tipDate(b) - tipDate(a);
       });
 
+    renderBuliSection(Array.isArray(hist) ? hist : []);
     buildPeriodPicker(allTips);
     const rf = document.getElementById('range-filter');
     if (rf) rf.style.display = isAdminUser() ? 'flex' : 'none';
