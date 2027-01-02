@@ -2953,6 +2953,31 @@ app.get("/api/admin/odds-markets", async (req, res) => {
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
+// 🤖 A value-bot (value-scanner) hajnali jelzéslistája e-mailben Tibinek: ebből dolgozik a hajnali szűrő és a Muse.
+// Csak a két szolgáltatás közös titkával hívható (BOT_MAIL_SECRET a Render env-ben mindkét helyen);
+// a címzett BOT_MAIL_TO (ha nincs: ADMIN_EMAIL). A jelzések fizetős tartalom, ezért nyilvános oldalra nem kerülnek.
+app.post("/api/internal/bot-signals-mail", async (req, res) => {
+  const secret = process.env.BOT_MAIL_SECRET || "";
+  const got = String(req.get("x-bot-secret") || "");
+  const ok = secret.length >= 16 && got.length === secret.length &&
+    require("crypto").timingSafeEqual(Buffer.from(got), Buffer.from(secret));
+  if (!ok) return res.status(401).json({ error: "unauthorized" });
+  const to = process.env.BOT_MAIL_TO || process.env.ADMIN_EMAIL;
+  if (!to) return res.status(500).json({ error: "Nincs címzett (BOT_MAIL_TO / ADMIN_EMAIL)" });
+  const subject = cleanStr(req.body?.subject, 200) || "🤖 Value-bot jelzések";
+  const text = String(req.body?.text || "").slice(0, 60000);
+  if (!text) return res.status(400).json({ error: "Üres levél" });
+  const esc = t => t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  try {
+    const r = await mailer.send({ to, subject, text, html: `<pre style="font-family:monospace;font-size:13px;white-space:pre-wrap">${esc(text)}</pre>` });
+    if (r && r.ok === false) return res.status(502).json({ error: r.error || "küldési hiba" });
+    res.json({ ok: true, simulated: !!r?.simulated });
+  } catch (e) {
+    console.error("Bot-jelzés e-mail hiba:", e.message);
+    res.status(502).json({ error: e.message });
+  }
+});
+
 // Biankó tipp: az admin mindent maga ad meg (single / free / kombi)
 app.post("/api/history", (req, res) => {
   if (!requireAdmin(req, res)) return;
