@@ -641,30 +641,25 @@ async function loadData() {
     const histRes = await fetch('/api/history');
     const hist    = await histRes.json();
 
-    // Dátum parse segédfüggvény (HU locale + ISO + MM.DD HH:MM formátumok)
-    function parseAnyDate(s) {
-      if (!s) return 0;
-      const d = new Date(s);
-      if (!isNaN(d)) return d.getTime();
-      const hu = String(s).match(/(\d{4})\.\s*(\d{1,2})\.\s*(\d{1,2})[\.\s]+(\d{1,2}):(\d{2})/);
-      if (hu) return new Date(+hu[1], +hu[2]-1, +hu[3], +hu[4], +hu[5]).getTime();
-      const md = String(s).match(/^(\d{2})\.\s*(\d{2})[\.\s]+(\d{2}):(\d{2})/);
-      if (md) return new Date(new Date().getFullYear(), +md[1]-1, +md[2], +md[3], +md[4]).getTime();
-      return 0;
-    }
-
     allTips = (Array.isArray(hist) ? hist : [])
       .filter(statTip)
       .sort((a,b) => {
         // Meccs dátuma: singleknél commence, kombinál az utolsó láb commence-e
-        function tipDate(t) {
+        // Rendezési kulcs: "ÉÉÉÉ-HH-NN óó:pp" a MECCS napja szerint (statTipDay: az év a felvétel dátumából,
+        // évfordulón is helyesen). A new Date("12. 29. 20:00") 2001-et adna, amitől januárban a decemberi
+        // tippek a januáriak elé kerültek.
+        const hm = c => { const m = String(c || '').match(/(\d{1,2}):(\d{2})/); return m ? ('0' + m[1]).slice(-2) + ':' + m[2] : '00:00'; };
+        function tipKey(t) {
+          const added = statAddedDay(t);
           if (t.type === 'combo' && Array.isArray(t.legs) && t.legs.length) {
-            const legDates = t.legs.map(l => parseAnyDate(l.commence)).filter(Boolean);
-            if (legDates.length) return Math.max(...legDates);
+            const keys = t.legs.map(l => { const d = statCommenceDay(l.commence, added); return d ? d + ' ' + hm(l.commence) : ''; }).filter(Boolean).sort();
+            if (keys.length) return keys[keys.length - 1];
           }
-          return parseAnyDate(t.commence) || parseAnyDate(t.addedAt);
+          const d = statCommenceDay(t.commence, added);
+          if (d) return d + ' ' + hm(t.commence);
+          return (statTipDay(t) || '') + ' ' + hm(t.addedAt);
         }
-        return tipDate(b) - tipDate(a);
+        return tipKey(b).localeCompare(tipKey(a));
       });
 
     renderBuliSection(Array.isArray(hist) ? hist : []);

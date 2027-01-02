@@ -716,7 +716,10 @@ function parseCommence(c) {
   if (!c) return 999999999;
   const m = c.match(/(\d+)[.\-]?\s*(\d+)[.\-]?\s*(\d+):(\d+)/);
   if (!m) return 999999999;
-  return parseInt(m[1])*1000000+parseInt(m[2])*10000+parseInt(m[3])*100+parseInt(m[4]);
+  // Évforduló: a kezdési időben nincs év – decemberben a januári meccs a következő évé, januárban a decemberi az előzőé
+  const mo = parseInt(m[1]), cur = new Date().getMonth() + 1;
+  const yOff = mo < cur - 6 ? 1 : mo > cur + 6 ? -1 : 0;
+  return yOff*100000000 + mo*1000000+parseInt(m[2])*10000+parseInt(m[3])*100+parseInt(m[4]);
 }
 
 // A tipp meccsnapja "YYYY. MM. DD." alakban – az évet a stats-common.js adja (decemberi tipp januárban
